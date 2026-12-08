@@ -1,0 +1,100 @@
+// Tele-Shelf schema. See PROJECT_REQUIREMENTS.md §8.
+// File bytes live in Telegram; this DB stores metadata only.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  ADMIN
+  USER
+}
+
+model User {
+  id             String   @id @default(cuid())
+  telegramId     BigInt   @unique
+  firstName      String?
+  username       String?
+  role           Role     @default(USER)
+  storageChannel BigInt? // Telegram channel id used as storage
+  storageHash    BigInt? // channel access_hash (per Telegram account, stable across sessions)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  folders Folder[]
+  files   File[]
+  invite  Invite?
+}
+
+model Folder {
+  id        String   @id @default(cuid())
+  userId    String
+  parentId  String?
+  name      String // encrypted for vault folders
+  isVault   Boolean  @default(false)
+  encrypted Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parent   Folder?  @relation("FolderTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children Folder[] @relation("FolderTree")
+  files    File[]
+
+  @@index([userId, parentId])
+}
+
+model File {
+  id         String    @id @default(cuid())
+  userId     String
+  folderId   String?
+  name       String // encrypted when folder is encrypted
+  mimeType   String
+  size       BigInt
+  sha256     String
+  encrypted  Boolean   @default(false)
+  wrappedKey String? // per-file key wrapped by the user's master key
+  takenAt    DateTime? // EXIF date for gallery ordering
+  width      Int?
+  height     Int?
+  starred    Boolean   @default(false)
+  thumbMsgId Int? // Telegram message id of the thumbnail
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  folder Folder? @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  chunks Chunk[]
+
+  @@unique([userId, sha256]) // dedupe per user
+  @@index([userId, folderId])
+  @@index([userId, takenAt])
+}
+
+model Chunk {
+  id        String @id @default(cuid())
+  fileId    String
+  index     Int
+  messageId Int // Telegram message id in the storage channel
+  size      BigInt
+
+  file File @relation(fields: [fileId], references: [id], onDelete: Cascade)
+
+  @@unique([fileId, index])
+}
+
+model Invite {
+  id        String    @id @default(cuid())
+  code      String    @unique
+  note      String? // e.g. friend's name
+  usedById  String?   @unique
+  expiresAt DateTime?
+  createdAt DateTime  @default(now())
+
+  usedBy User? @relation(fields: [usedById], references: [id], onDelete: SetNull)
+}
