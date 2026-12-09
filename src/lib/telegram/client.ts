@@ -4,7 +4,7 @@
 // IndexedDB; it is sent to our server exactly once, at login (FR-A3).
 import { Api, TelegramClient } from "telegram";
 import { StringSession } from "telegram/sessions";
-import { clearAllLocalData, kvDelete, kvGet, kvSet } from "@/lib/storage/idb";
+import { clearAllLocalData, idb, kvDelete, kvGet, kvSet } from "@/lib/storage/idb";
 
 const SESSION_KEY = "tg-session";
 const LEGACY_LOCALSTORAGE_KEY = "tele-shelf:tg-session"; // used by the Phase 0.5 spike
@@ -19,6 +19,9 @@ function getApiCredentials() {
 }
 
 export async function loadSession(): Promise<string> {
+  // Surface a locked/blocked database instead of treating it as "no session"
+  // (which would wrongly send the user to log in again).
+  await idb();
   const stored = await kvGet<string>(SESSION_KEY);
   if (stored) return stored;
   // One-time migration from the spike's localStorage session.
@@ -54,7 +57,13 @@ export function getClient(): Promise<TelegramClient> {
       useWSS: true, // browsers must use secure WebSockets
     });
     c.setLogLevel("error" as never);
-    await c.connect();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      c.connect(),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Could not reach Telegram. Check your connection and retry.")), 30000);
+      }),
+    ]).finally(() => clearTimeout(timer));
     return c;
   })().catch((e) => {
     clientPromise = null;

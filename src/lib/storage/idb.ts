@@ -11,14 +11,45 @@ export const BACKUP_SEEN = "backupSeen"; // "<sourceId>:<path>:<size>:<mtime>" -
 
 let dbPromise: Promise<IDBPDatabase> | null = null;
 
+const OPEN_TIMEOUT_MS = 8000;
+
 function db() {
-  dbPromise ??= openDB(DB_NAME, 3, {
-    upgrade(d) {
-      if (!d.objectStoreNames.contains(KV)) d.createObjectStore(KV);
-      if (!d.objectStoreNames.contains(THUMBS)) d.createObjectStore(THUMBS);
-      if (!d.objectStoreNames.contains(BACKUP_SOURCES)) d.createObjectStore(BACKUP_SOURCES);
-      if (!d.objectStoreNames.contains(BACKUP_SEEN)) d.createObjectStore(BACKUP_SEEN);
-    },
+  dbPromise ??= new Promise<IDBPDatabase>((resolve, reject) => {
+    // An upgrade waits (forever) while another tab still holds an older
+    // version open. Give up after a while instead of hanging the app.
+    const timer = setTimeout(
+      () => reject(new Error("Local storage is locked by another Tele-Shelf tab. Close other tabs and reload.")),
+      OPEN_TIMEOUT_MS,
+    );
+    openDB(DB_NAME, 3, {
+      upgrade(d) {
+        if (!d.objectStoreNames.contains(KV)) d.createObjectStore(KV);
+        if (!d.objectStoreNames.contains(THUMBS)) d.createObjectStore(THUMBS);
+        if (!d.objectStoreNames.contains(BACKUP_SOURCES)) d.createObjectStore(BACKUP_SOURCES);
+        if (!d.objectStoreNames.contains(BACKUP_SEEN)) d.createObjectStore(BACKUP_SEEN);
+      },
+      // A newer version (another tab after a deploy) wants to upgrade: step
+      // aside so it is not blocked; this tab reopens on next use.
+      blocking() {
+        void dbPromise?.then((d) => d.close());
+        dbPromise = null;
+      },
+      terminated() {
+        dbPromise = null;
+      },
+    }).then(
+      (d) => {
+        clearTimeout(timer);
+        resolve(d);
+      },
+      (e) => {
+        clearTimeout(timer);
+        reject(e);
+      },
+    );
+  }).catch((e) => {
+    dbPromise = null;
+    throw e;
   });
   return dbPromise;
 }
