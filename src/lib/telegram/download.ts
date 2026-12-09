@@ -188,3 +188,39 @@ export async function fileToBlob(
   await streamFile(client, peer, chunks, (d) => void parts.push(d), onBytes, signal);
   return new Blob(parts as BlobPart[], { type: mimeType });
 }
+
+/**
+ * Downloads only the first `bytes` of each message's document (e.g. to read
+ * EXIF, which sits at the start of a JPEG). `bytes` must be a multiple of 4096.
+ */
+export async function downloadHeads(
+  client: TelegramClient,
+  peer: Api.TypeInputPeer,
+  messageIds: number[],
+  bytes = 128 * 1024,
+): Promise<Map<number, Blob>> {
+  const docs = await getDocuments(client, peer, messageIds);
+  const out = new Map<number, Blob>();
+  await Promise.all(
+    docs.map(async (doc, i) => {
+      if (!doc) return;
+      let dcId = doc.dcId;
+      for (let attempt = 0; attempt < 4; attempt++) {
+        try {
+          const sender = await client.getSender(dcId);
+          const res = await client.invokeWithSender(
+            new Api.upload.GetFile({ location: docLocation(doc), offset: bigInt(0), limit: bytes, precise: false }),
+            sender,
+          );
+          if (res instanceof Api.upload.File) out.set(messageIds[i], new Blob([res.bytes as BlobPart]));
+          return;
+        } catch (e) {
+          if (e instanceof errors.FileMigrateError) dcId = e.newDc;
+          else if (e instanceof errors.FloodWaitError) await new Promise((r) => setTimeout(r, (e.seconds + 1) * 1000));
+          else await new Promise((r) => setTimeout(r, 1000 * 2 ** attempt));
+        }
+      }
+    }),
+  );
+  return out;
+}

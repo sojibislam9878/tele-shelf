@@ -4,8 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { File as FileIcon, FileAudio, FileImage, FileText, FileVideo } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { fileKind } from "@/lib/format";
+import { KIND_COLORS } from "@/lib/colors";
 import { loadThumbnail } from "@/lib/media/thumb-loader";
 import { canBackfill, requestBackfill } from "@/lib/media/thumb-backfill";
+import { decryptThumb } from "@/lib/files/file-io";
 import type { FileDTO } from "@/types";
 
 const KIND_ICON = { image: FileImage, video: FileVideo, audio: FileAudio, pdf: FileText, other: FileIcon };
@@ -32,7 +34,7 @@ export function Thumb({ file, className, iconClassName }: { file: FileDTO; class
     if (!visible) return;
     let active = true;
     if (thumbMsgId) {
-      void loadThumbnail(file.id, thumbMsgId).then((u) => active && setUrl(u));
+      void loadThumbnail(file.id, thumbMsgId, file.encrypted ? (b) => decryptThumb(file, b) : undefined).then((u) => active && setUrl(u));
     } else if (canBackfill(file)) {
       void requestBackfill(file).then((r) => active && r && setThumbMsgId(r.thumbMsgId));
     }
@@ -41,14 +43,15 @@ export function Thumb({ file, className, iconClassName }: { file: FileDTO; class
     };
   }, [visible, file, thumbMsgId]);
 
-  const Icon = KIND_ICON[fileKind(file.mimeType)];
+  const kind = fileKind(file.mimeType);
+  const Icon = KIND_ICON[kind];
   return (
     <div ref={ref} className={cn("flex items-center justify-center overflow-hidden bg-muted", className)}>
       {url ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={url} alt="" className="size-full object-cover" draggable={false} />
       ) : (
-        <Icon className={cn("size-5 text-muted-foreground", iconClassName)} />
+        <Icon className={cn("size-5", KIND_COLORS[kind], iconClassName)} />
       )}
     </div>
   );

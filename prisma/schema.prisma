@@ -23,12 +23,16 @@ model User {
   role           Role     @default(USER)
   storageChannel BigInt? // Telegram channel id used as storage
   storageHash    BigInt? // channel access_hash (per Telegram account, stable across sessions)
+  vaultKeys      Json? // wrapped vault key + KDF params; see docs/encryption.md
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
   folders Folder[]
   files   File[]
   invite  Invite?
+  albums  Album[]
+  people  Person[]
+  faces   Face[]
 }
 
 model Folder {
@@ -58,22 +62,37 @@ model File {
   size       BigInt
   sha256     String
   encrypted  Boolean   @default(false)
-  wrappedKey String? // per-file key wrapped by the user's master key
+  wrappedKey String? // per-file key wrapped by the vault key (docs/encryption.md)
+  encNonce   String? // base64 8-byte nonce for segment IVs
   takenAt    DateTime? // EXIF date for gallery ordering
   width      Int?
   height     Int?
   starred    Boolean   @default(false)
   thumbMsgId Int? // Telegram message id of the thumbnail
+  // Location from EXIF GPS; place names come from an offline lookup in the browser.
+  latitude     Float?
+  longitude    Float?
+  city         String?
+  country      String?
+  metaScanned  Boolean  @default(false) // EXIF/GPS read (at upload, or by the backfill)
+  facesScanned Boolean  @default(false) // face detection has run on the thumbnail
+  archived     Boolean   @default(false) // hidden from the Photos timeline, kept everywhere else
+  deletedAt    DateTime? // in the Bin since; purged (with its Telegram messages) after 30 days
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
 
-  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
-  folder Folder? @relation(fields: [folderId], references: [id], onDelete: SetNull)
-  chunks Chunk[]
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  folder     Folder?     @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  chunks     Chunk[]
+  albumItems AlbumItem[]
+  faces      Face[]
 
   @@unique([userId, sha256]) // dedupe per user
   @@index([userId, folderId])
   @@index([userId, takenAt])
+  @@index([userId, createdAt])
+  @@index([userId, country, city])
+  @@index([userId, deletedAt])
 }
 
 model Chunk {
@@ -97,4 +116,62 @@ model Invite {
   createdAt DateTime  @default(now())
 
   usedBy User? @relation(fields: [usedById], references: [id], onDelete: SetNull)
+}
+
+model Album {
+  id          String   @id @default(cuid())
+  userId      String
+  name        String
+  coverFileId String? // chosen cover; defaults to the newest item
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user  User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items AlbumItem[]
+
+  @@index([userId])
+}
+
+model AlbumItem {
+  albumId String
+  fileId  String
+  addedAt DateTime @default(now())
+
+  album Album @relation(fields: [albumId], references: [id], onDelete: Cascade)
+  file  File  @relation(fields: [fileId], references: [id], onDelete: Cascade)
+
+  @@id([albumId, fileId])
+  @@index([fileId])
+}
+
+// People: faces are detected in the browser on thumbnails and grouped by similarity.
+model Person {
+  id        String   @id @default(cuid())
+  userId    String
+  name      String?
+  hidden    Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  faces Face[]
+
+  @@index([userId])
+}
+
+model Face {
+  id         String  @id @default(cuid())
+  userId     String
+  fileId     String
+  personId   String?
+  box        Json // { x, y, w, h } as fractions of the thumbnail
+  descriptor Bytes // 128 float32 values (face embedding)
+  score      Float
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  file   File    @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  person Person? @relation(fields: [personId], references: [id], onDelete: SetNull)
+
+  @@index([userId, personId])
+  @@index([fileId])
 }

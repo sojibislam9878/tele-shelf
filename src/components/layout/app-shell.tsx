@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { FolderClosed, Images, Loader2, LockKeyhole, Settings } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { api, ApiError } from "@/lib/api/client";
@@ -15,13 +15,14 @@ import { setThumbPeer } from "@/lib/media/thumb-loader";
 import { setBackfillPeer } from "@/lib/media/thumb-backfill";
 import { AppSessionContext, type AppSession } from "./app-session";
 import { UploadPanel } from "@/components/upload/upload-panel";
+import { DialogHost } from "@/components/common/dialogs";
+import { Wordmark } from "@/components/common/wordmark";
 
-const NAV = [
-  { href: "/files", label: "Files", icon: FolderClosed },
-  { href: "/gallery", label: "Gallery", icon: Images },
-  { href: "/vault", label: "Vault", icon: LockKeyhole },
-  { href: "/settings", label: "Settings", icon: Settings },
-];
+import { COLLECTIONS_NAV, MAIN_NAV, MOBILE_NAV, SETTINGS_NAV, STORAGE_NAV, type NavItem } from "./nav";
+import { setPlaceScanContext } from "@/lib/media/place-scan";
+import { setFaceScanContext } from "@/lib/media/face-scan";
+import { startAutoBackup } from "@/lib/backup/backup";
+import { purgeExpired } from "@/lib/files/bin";
 
 // Module-level so the setup runs once per page load, even when React runs
 // effects twice (dev Strict Mode). Two parallel runs could create two channels.
@@ -45,7 +46,7 @@ function bootstrap(progress: (message: string) => void): Promise<AppSession> {
   return bootPromise;
 }
 
-type BootState ={ status: "loading"; message: string } | { status: "error"; message: string } | { status: "ready"; session: AppSession };
+type BootState = { status: "loading"; message: string } | { status: "error"; message: string } | { status: "ready"; session: AppSession };
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
@@ -61,14 +62,29 @@ export function AppShell({ children }: { children: ReactNode }) {
         if (cancelled) return;
         setThumbPeer(peer);
         setBackfillPeer(peer);
+        setPlaceScanContext(peer, () => {
+          void queryClient.invalidateQueries({ queryKey: ["places"] });
+          void queryClient.invalidateQueries({ queryKey: ["collections"] });
+        });
+        setFaceScanContext(() => {
+          void queryClient.invalidateQueries({ queryKey: ["people"] });
+          void queryClient.invalidateQueries({ queryKey: ["collections"] });
+        });
         setUploadContext({
           peer,
-          onSaved: (folderId) => {
-            void queryClient.invalidateQueries({ queryKey: ["folder", folderId] });
-            void queryClient.invalidateQueries({ queryKey: ["gallery"] });
+          onSaved: (space, folderId) => {
+            void queryClient.invalidateQueries({ queryKey: ["folder", space, folderId] });
+            void queryClient.invalidateQueries({ queryKey: ["folders-all", space] });
+            if (space === "files") {
+              void queryClient.invalidateQueries({ queryKey: ["gallery"] });
+              void queryClient.invalidateQueries({ queryKey: ["collections"] });
+              void queryClient.invalidateQueries({ queryKey: ["places"] });
+            }
           },
         });
         setBoot({ status: "ready", session: { user, peer } });
+        void startAutoBackup();
+        void purgeExpired(peer);
       } catch (e) {
         if (e instanceof ApiError && e.status === 401) {
           router.replace("/login");
@@ -90,73 +106,116 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   if (boot.status !== "ready") {
     return (
-      <main className="flex min-h-screen flex-col items-center justify-center gap-3 p-4 text-sm text-muted-foreground">
+      <main className="flex min-h-screen flex-col items-center justify-center gap-6 p-4 text-sm text-muted-foreground">
+        <Wordmark size="lg" />
         {boot.status === "loading" ? (
-          <>
-            <Loader2 className="size-5 animate-spin" />
+          <p className="flex items-center gap-2" role="status">
+            <Loader2 className="size-4 animate-spin" />
             {boot.message}
-          </>
+          </p>
         ) : (
-          <>
+          <div className="flex flex-col items-center gap-3 text-center">
             <p className="text-destructive">Couldn&apos;t start: {boot.message}</p>
             <Button variant="outline" onClick={() => window.location.reload()}>
-              Retry
+              Try again
             </Button>
-          </>
+          </div>
         )}
       </main>
     );
   }
 
   const { user } = boot.session;
+  const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
 
   return (
     <AppSessionContext value={boot.session}>
+      <a
+        href="#content"
+        className="sr-only z-50 rounded-full bg-primary px-4 py-2 text-primary-foreground focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
+      >
+        Skip to content
+      </a>
       <div className="flex min-h-screen">
-        {/* Desktop sidebar */}
-        <aside className="hidden w-56 shrink-0 flex-col border-r bg-muted/30 p-3 md:flex">
-          <div className="px-2 py-3 text-lg font-semibold">Tele-Shelf</div>
-          <nav className="flex flex-col gap-1">
-            {NAV.map(({ href, label, icon: Icon }) => (
-              <Link
-                key={href}
-                href={href}
-                className={cn(
-                  "flex items-center gap-2 rounded-lg px-2 py-2 text-sm hover:bg-muted",
-                  pathname.startsWith(href) && "bg-muted font-medium",
-                )}
-              >
-                <Icon className="size-4" />
-                {label}
-              </Link>
+        {/* Desktop rail */}
+        <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col py-5 md:flex">
+          <Link href="/photos" className="mb-6 px-6" aria-label="Tele-Shelf home">
+            <Wordmark />
+          </Link>
+          <nav className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-3" aria-label="Main">
+            {MAIN_NAV.map((item) => (
+              <RailLink key={item.href} item={item} active={isActive(item.href)} />
+            ))}
+            <p className="px-4 pt-5 pb-1.5 text-sm font-semibold text-muted-foreground">Collections</p>
+            {COLLECTIONS_NAV.map((item) => (
+              <RailLink key={item.href} item={item} active={isActive(item.href)} />
+            ))}
+            <hr className="mx-4 my-3" />
+            {STORAGE_NAV.map((item) => (
+              <RailLink key={item.href} item={item} active={isActive(item.href)} />
             ))}
           </nav>
-          <div className="mt-auto truncate px-2 text-xs text-muted-foreground">
-            {user.firstName ?? "You"}
-            {user.username ? ` · @${user.username}` : ""}
+          <div className="flex flex-col gap-1 px-3 pt-3">
+            <RailLink item={SETTINGS_NAV} active={isActive(SETTINGS_NAV.href)} />
+            <p className="truncate px-4 pt-1 text-xs text-muted-foreground">
+              Signed in as {user.firstName ?? (user.username ? `@${user.username}` : "you")}
+            </p>
           </div>
         </aside>
 
-        <main className="min-w-0 flex-1 pb-20 md:pb-0">{children}</main>
+        <main id="content" className="min-w-0 flex-1 pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0">
+          {children}
+        </main>
 
-        {/* Mobile bottom nav */}
-        <nav className="fixed inset-x-0 bottom-0 z-30 flex border-t bg-background md:hidden">
-          {NAV.map(({ href, label, icon: Icon }) => (
+        {/* Mobile bottom bar */}
+        <nav
+          aria-label="Main"
+          className="fixed inset-x-0 bottom-0 z-30 flex border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
+        >
+          {MOBILE_NAV.map(({ href, label, icon: Icon, matches }) => {
+            const active = isActive(href) || !!matches?.some(isActive);
+            return (
             <Link
               key={href}
               href={href}
+              aria-current={active ? "page" : undefined}
               className={cn(
-                "flex flex-1 flex-col items-center gap-0.5 py-2 text-xs text-muted-foreground",
-                pathname.startsWith(href) && "text-foreground font-medium",
+                "flex h-[4.5rem] min-w-0 flex-1 flex-col items-center justify-center gap-1 text-[0.7rem] text-muted-foreground",
+                active && "font-semibold text-foreground",
               )}
             >
-              <Icon className="size-5" />
+              <span
+                className={cn(
+                  "flex h-8 w-12 items-center justify-center rounded-full transition-colors",
+                  active && "bg-accent text-accent-foreground",
+                )}
+              >
+                <Icon className="size-5" />
+              </span>
               {label}
             </Link>
-          ))}
+            );
+          })}
         </nav>
       </div>
       <UploadPanel />
+      <DialogHost />
     </AppSessionContext>
+  );
+}
+
+function RailLink({ item: { href, label, icon: Icon }, active }: { item: NavItem; active: boolean }) {
+  return (
+    <Link
+      href={href}
+      aria-current={active ? "page" : undefined}
+      className={cn(
+        "flex min-h-11 shrink-0 items-center gap-3 rounded-full px-4 py-2 text-[0.95rem] leading-tight text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+        active && "bg-accent font-semibold text-accent-foreground hover:bg-accent hover:text-accent-foreground",
+      )}
+    >
+      <Icon className="size-5 shrink-0" />
+      {label}
+    </Link>
   );
 }

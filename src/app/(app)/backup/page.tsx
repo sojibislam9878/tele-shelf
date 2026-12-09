@@ -2,8 +2,8 @@
 // so they can't be prerendered for instant-navigation validation.
 export const instant = false;
 
-import { GalleryView } from "@/components/gallery/gallery-view";
+import { BackupView } from "@/components/backup/backup-view";
 
-export default function GalleryPage() {
-  return <GalleryView />;
+export default function Page() {
+  return <BackupView />;
 }

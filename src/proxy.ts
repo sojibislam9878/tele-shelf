@@ -8,7 +8,7 @@ export async function proxy(request: NextRequest) {
 
   if (pathname === "/login") {
     // ?relogin=1 lets a user with a cookie but no local Telegram session log in again.
-    if (session && !searchParams.has("relogin")) return NextResponse.redirect(new URL("/files", request.url));
+    if (session && !searchParams.has("relogin")) return NextResponse.redirect(new URL("/photos", request.url));
     return NextResponse.next();
   }
 
@@ -18,10 +18,11 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  if (pathname === "/") return NextResponse.redirect(new URL("/files", request.url));
+  // Photos is home. /gallery was its old address.
+  if (pathname === "/" || pathname.startsWith("/gallery")) return NextResponse.redirect(new URL("/photos", request.url));
   return NextResponse.next();
 }
 
 export const config = {
-  matcher: ["/", "/login", "/files/:path*", "/gallery/:path*", "/vault/:path*", "/settings/:path*"],
+  matcher: ["/", "/login", "/files/:path*", "/photos/:path*", "/gallery/:path*", "/updates/:path*", "/collections/:path*", "/albums/:path*", "/documents/:path*", "/screenshots/:path*", "/favourites/:path*", "/people/:path*", "/places/:path*", "/backup/:path*", "/videos/:path*", "/recent/:path*", "/archive/:path*", "/bin/:path*", "/vault/:path*", "/settings/:path*"],
 };

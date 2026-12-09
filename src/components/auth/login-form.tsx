@@ -6,21 +6,52 @@ import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { api, ApiError } from "@/lib/api/client";
 import { getClient, saveSession, sessionString } from "@/lib/telegram/client";
 
 type Step = "connecting" | "phone" | "code" | "password" | "invite" | "busy" | "failed";
 
 const PROMPTS = {
-  phone: { label: "Phone number", hint: "With country code, e.g. +8801XXXXXXXXX", type: "tel", auto: "tel" },
-  code: { label: "Login code", hint: "Telegram sent a code to your Telegram app.", type: "text", auto: "one-time-code" },
-  password: { label: "Two-step verification password", hint: "Your Telegram cloud password.", type: "password", auto: "current-password" },
-  invite: { label: "Invite code", hint: "Tele-Shelf is invite-only. Ask the owner for a code.", type: "text", auto: "off" },
+  phone: {
+    title: "Sign in with Telegram",
+    label: "Phone number",
+    hint: "The number on your Telegram account, with country code, e.g. +8801XXXXXXXXX.",
+    type: "tel",
+    auto: "tel",
+    mode: "tel",
+    action: "Send code",
+  },
+  code: {
+    title: "Enter the login code",
+    label: "Login code",
+    hint: "Telegram sent it to your Telegram app, not by SMS.",
+    type: "text",
+    auto: "one-time-code",
+    mode: "numeric",
+    action: "Continue",
+  },
+  password: {
+    title: "Two-step verification",
+    label: "Telegram password",
+    hint: "Your account has a cloud password. Enter it to finish signing in.",
+    type: "password",
+    auto: "current-password",
+    mode: "text",
+    action: "Sign in",
+  },
+  invite: {
+    title: "Enter your invite code",
+    label: "Invite code",
+    hint: "Tele-Shelf is invite-only. Ask the person who runs it for a code.",
+    type: "text",
+    auto: "off",
+    mode: "text",
+    action: "Join",
+  },
 } as const;
 
 function safeNext(next: string | null) {
-  return next && next.startsWith("/") && !next.startsWith("//") ? next : "/files";
+  return next && next.startsWith("/") && !next.startsWith("//") ? next : "/photos";
 }
 
 export function LoginForm() {
@@ -105,47 +136,59 @@ export function LoginForm() {
   const prompt = step in PROMPTS ? PROMPTS[step as keyof typeof PROMPTS] : null;
 
   return (
-    <Card className="w-full max-w-sm">
-      <CardHeader>
-        <CardTitle className="text-xl">Tele-Shelf</CardTitle>
-        <CardDescription>Sign in with your Telegram account. Your files stay in your own Telegram.</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
+    <div className="w-full max-w-sm">
+      <h2 className="text-2xl font-semibold tracking-[-0.01em]">{prompt?.title ?? "Sign in with Telegram"}</h2>
+      <div className="mt-6 space-y-4">
         {prompt && (
-          <form onSubmit={submit} className="space-y-3">
-            <div className="space-y-1.5">
+          <form onSubmit={submit} className="space-y-4">
+            <div className="space-y-2">
               <Label htmlFor="v">{prompt.label}</Label>
               <Input
                 id="v"
                 type={prompt.type}
+                inputMode={prompt.mode}
                 autoComplete={prompt.auto}
                 value={value}
                 onChange={(e) => setValue(e.target.value)}
+                aria-describedby="v-hint"
+                aria-invalid={!!error || undefined}
                 autoFocus
               />
-              <p className="text-xs text-muted-foreground">{prompt.hint}</p>
+              <p id="v-hint" className="text-sm text-muted-foreground">
+                {prompt.hint}
+              </p>
             </div>
-            <Button type="submit" className="w-full">
-              Continue
+            {error && (
+              <p className="text-sm text-destructive" role="alert">
+                {error}
+              </p>
+            )}
+            <Button type="submit" size="lg" className="w-full" disabled={!value.trim()}>
+              {prompt.action}
             </Button>
           </form>
         )}
 
         {(step === "connecting" || step === "busy") && (
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
             <Loader2 className="size-4 animate-spin" />
-            {step === "connecting" ? "Connecting to Telegram…" : "Please wait…"}
-          </div>
+            {step === "connecting" ? "Connecting to Telegram…" : "Checking…"}
+          </p>
         )}
-
-        {error && <p className="text-sm text-destructive">{error}</p>}
 
         {step === "failed" && (
-          <Button variant="outline" className="w-full" onClick={() => void login()}>
-            Try again
-          </Button>
+          <>
+            {error && (
+              <p className="text-sm text-destructive" role="alert">
+                {error}
+              </p>
+            )}
+            <Button variant="outline" size="lg" className="w-full" onClick={() => void login()}>
+              Try again
+            </Button>
+          </>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   );
 }

@@ -1,7 +1,7 @@
 # Tele-Shelf — Project Requirements
 
 > A self-hosted, private photo & file cloud that uses each user's own Telegram account as the storage backend.
-> Status: **Phase 1 (web MVP) complete** · Last updated: 2026-12-08
+> Status: **Phase 2 (encrypted Vault) complete** · Last updated: 2026-12-09
 
 ---
 

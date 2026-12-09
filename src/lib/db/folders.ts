@@ -9,6 +9,17 @@ export async function assertFolderOwned(userId: string, folderId: string | null 
   return folder;
 }
 
+/** Like assertFolderOwned, but also requires the folder to be in the given space (Files vs Vault). */
+export async function assertFolderInSpace(userId: string, folderId: string | null | undefined, vault: boolean) {
+  const folder = await assertFolderOwned(userId, folderId);
+  if (folder && folder.isVault !== vault) throw new HttpError(400, "wrong_space", "Files can't move between the Vault and normal Files.");
+  return folder;
+}
+
+export function spaceFromUrl(req: Request): boolean {
+  return new URL(req.url).searchParams.get("space") === "vault";
+}
+
 /** All folder ids in the subtree rooted at folderId (inclusive). */
 export async function folderSubtreeIds(userId: string, folderId: string): Promise<string[]> {
   const ids = [folderId];

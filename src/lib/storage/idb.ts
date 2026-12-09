@@ -6,18 +6,24 @@ import { openDB, type IDBPDatabase } from "idb";
 const DB_NAME = "tele-shelf";
 const KV = "kv";
 const THUMBS = "thumbs"; // fileId -> Blob
+export const BACKUP_SOURCES = "backupSources"; // id -> BackupSource (holds a FileSystemDirectoryHandle)
+export const BACKUP_SEEN = "backupSeen"; // "<sourceId>:<path>:<size>:<mtime>" -> 1
 
 let dbPromise: Promise<IDBPDatabase> | null = null;
 
 function db() {
-  dbPromise ??= openDB(DB_NAME, 2, {
+  dbPromise ??= openDB(DB_NAME, 3, {
     upgrade(d) {
       if (!d.objectStoreNames.contains(KV)) d.createObjectStore(KV);
       if (!d.objectStoreNames.contains(THUMBS)) d.createObjectStore(THUMBS);
+      if (!d.objectStoreNames.contains(BACKUP_SOURCES)) d.createObjectStore(BACKUP_SOURCES);
+      if (!d.objectStoreNames.contains(BACKUP_SEEN)) d.createObjectStore(BACKUP_SEEN);
     },
   });
   return dbPromise;
 }
+
+export { db as idb };
 
 export async function kvGet<T>(key: string): Promise<T | undefined> {
   try {
@@ -71,7 +77,7 @@ export async function thumbDelete(fileId: string): Promise<void> {
 export async function clearAllLocalData(): Promise<void> {
   try {
     const d = await db();
-    await Promise.all([d.clear(KV), d.clear(THUMBS)]);
+    await Promise.all([d.clear(KV), d.clear(THUMBS), d.clear(BACKUP_SOURCES), d.clear(BACKUP_SEEN)]);
   } catch {
     /* ignore */
   }

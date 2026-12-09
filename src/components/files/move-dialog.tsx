@@ -2,43 +2,61 @@
 
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Folder, FolderOpen, Home, Loader2, X } from "lucide-react";
+import { Folder, FolderOpen, Home, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import { api } from "@/lib/api/client";
+import { folderColor } from "@/lib/colors";
+import { api, type Space } from "@/lib/api/client";
+import { decryptName } from "@/lib/crypto/file-crypto";
+import { vaultKeys } from "@/stores/vault";
 
 type FolderNode = { id: string; name: string; parentId: string | null };
 
 type Props = {
   title: string;
-  currentFolderId: string | null; // where the item is now
-  excludeFolderId?: string; // when moving a folder: it and its subtree are not valid targets
+  space?: Space;
+  currentFolderId: string | null; // where the items are now
+  excludeFolderIds?: string[]; // folders being moved: they and their subtrees are not valid targets
   onMove: (targetId: string | null) => Promise<void>;
   onClose: () => void;
 };
 
-export function MoveDialog({ title, currentFolderId, excludeFolderId, onMove, onClose }: Props) {
-  const { data, isLoading } = useQuery({ queryKey: ["folders-all"], queryFn: api.allFolders });
+export function MoveDialog({ title, space = "files", currentFolderId, excludeFolderIds = [], onMove, onClose }: Props) {
+  const { data, isLoading } = useQuery({
+    queryKey: ["folders-all", space],
+    queryFn: async () => {
+      const res = await api.allFolders(space);
+      if (space !== "vault") return res;
+      const keys = vaultKeys();
+      const folders = await Promise.all(
+        res.folders.map(async (f) => ({ ...f, name: await decryptName(keys, f.name).catch(() => "(unreadable name)") })),
+      );
+      return { folders: folders.sort((a, b) => a.name.localeCompare(b.name)) };
+    },
+  });
   const [target, setTarget] = useState<string | null | undefined>(undefined);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const excluded = excludeFolderIds.join(",");
 
-  // Depth-first ordered tree with depth, minus the excluded subtree.
+  // Depth-first ordered tree with depth, minus the excluded subtrees.
   const rows = useMemo(() => {
+    const skip = new Set(excluded ? excluded.split(",") : []);
     const folders = data?.folders ?? [];
     const byParent = new Map<string | null, FolderNode[]>();
     for (const f of folders) byParent.set(f.parentId, [...(byParent.get(f.parentId) ?? []), f]);
     const out: { folder: FolderNode; depth: number }[] = [];
     const visit = (parentId: string | null, depth: number) => {
       for (const f of byParent.get(parentId) ?? []) {
-        if (f.id === excludeFolderId) continue;
+        if (skip.has(f.id)) continue;
         out.push({ folder: f, depth });
         visit(f.id, depth + 1);
       }
     };
     visit(null, 0);
     return out;
-  }, [data, excludeFolderId]);
+  }, [data, excluded]);
 
   async function confirm() {
     if (target === undefined) return;
@@ -58,53 +76,50 @@ export function MoveDialog({ title, currentFolderId, excludeFolderId, onMove, on
     return (
       <button
         key={id ?? "root"}
+        type="button"
         disabled={isCurrent}
         onClick={() => setTarget(id)}
+        aria-pressed={target === id}
         className={cn(
-          "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted disabled:opacity-50",
-          target === id && "bg-primary/10 font-medium",
+          "flex min-h-11 w-full items-center gap-2.5 rounded-xl px-3 text-left text-sm transition-colors hover:bg-muted disabled:cursor-default disabled:opacity-50",
+          target === id && "bg-accent font-semibold text-accent-foreground hover:bg-accent",
         )}
-        style={{ paddingLeft: 8 + depth * 16 }}
+        style={{ paddingLeft: 12 + depth * 20 }}
       >
         {label}
-        {isCurrent && <span className="ml-auto text-xs text-muted-foreground">current</span>}
+        {isCurrent && <span className="ml-auto text-xs text-muted-foreground">Current</span>}
       </button>
     );
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4" onClick={onClose}>
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        className="flex max-h-[80vh] w-full max-w-md flex-col rounded-t-xl bg-background shadow-xl sm:rounded-xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between border-b px-4 py-3">
-          <h2 className="truncate text-sm font-semibold">{title}</h2>
-          <Button size="icon-sm" variant="ghost" onClick={onClose} aria-label="Close">
-            <X />
-          </Button>
-        </div>
-        <div className="min-h-0 flex-1 overflow-y-auto p-2">
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="flex max-h-[85vh] flex-col sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle className="truncate pr-8">{title}</DialogTitle>
+        </DialogHeader>
+        <div className="-mx-2 min-h-0 flex-1 overflow-y-auto">
           {isLoading ? (
-            <div className="flex items-center gap-2 p-3 text-sm text-muted-foreground">
+            <p className="flex items-center gap-2 p-3 text-sm text-muted-foreground" role="status">
               <Loader2 className="size-4 animate-spin" /> Loading folders…
-            </div>
+            </p>
           ) : (
             <>
               {option(
                 null,
                 <>
-                  <Home className="size-4" /> My files
+                  <Home className="size-4 shrink-0" /> {space === "vault" ? "Locked Folder" : "Files"}
                 </>,
               )}
               {rows.map(({ folder, depth }) =>
                 option(
                   folder.id,
                   <>
-                    {target === folder.id ? <FolderOpen className="size-4 text-amber-500" /> : <Folder className="size-4 text-amber-500" />}
+                    {target === folder.id ? (
+                      <FolderOpen className={cn("size-4 shrink-0", folderColor(folder.id).icon)} />
+                    ) : (
+                      <Folder className={cn("size-4 shrink-0", folderColor(folder.id).icon)} />
+                    )}
                     <span className="truncate">{folder.name}</span>
                   </>,
                   depth + 1,
@@ -113,16 +128,16 @@ export function MoveDialog({ title, currentFolderId, excludeFolderId, onMove, on
             </>
           )}
         </div>
-        {error && <p className="px-4 pb-2 text-sm text-destructive">{error}</p>}
-        <div className="flex justify-end gap-2 border-t px-4 py-3">
+        {error && <p className="text-sm text-destructive">{error}</p>}
+        <DialogFooter>
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
           <Button onClick={confirm} disabled={target === undefined || saving}>
             {saving ? "Moving…" : "Move here"}
           </Button>
-        </div>
-      </div>
-    </div>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

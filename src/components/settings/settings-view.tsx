@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Copy, LogOut, Plus } from "lucide-react";
+import Link from "next/link";
+import { Copy, Lock, LockKeyhole, LogOut, Plus } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -11,13 +13,22 @@ import { api } from "@/lib/api/client";
 import { telegramLogout } from "@/lib/telegram/client";
 import { STORAGE_CHANNEL_TITLE } from "@/lib/telegram/channel";
 import { formatDate } from "@/lib/format";
+import { PageHeader } from "@/components/common/page-header";
+import { confirmDialog } from "@/components/common/dialogs";
+import { useVault } from "@/stores/vault";
 
 export function SettingsView() {
   const { user } = useAppSession();
   const [signingOut, setSigningOut] = useState(false);
 
   async function signOut() {
-    if (!window.confirm("Sign out? This also ends Tele-Shelf's Telegram session on this browser.")) return;
+    const ok = await confirmDialog({
+      title: "Sign out?",
+      description: "This also ends Tele-Shelf's Telegram session in this browser. Your files stay in Telegram.",
+      action: "Sign out",
+      destructive: true,
+    });
+    if (!ok) return;
     setSigningOut(true);
     await telegramLogout();
     await api.logout().catch(() => {});
@@ -27,7 +38,9 @@ export function SettingsView() {
   }
 
   return (
-    <div className="mx-auto max-w-2xl space-y-4 p-4 md:p-6">
+    <div>
+      <PageHeader title="Settings" />
+      <div className="max-w-2xl space-y-4 px-4 pb-10 md:px-8">
       <Card>
         <CardHeader>
           <CardTitle>Account</CardTitle>
@@ -48,8 +61,35 @@ export function SettingsView() {
         </CardContent>
       </Card>
 
+      <VaultCard />
       {user.role === "ADMIN" && <Invites />}
+      </div>
     </div>
+  );
+}
+
+function VaultCard() {
+  const status = useVault((s) => s.status);
+  const lock = useVault((s) => s.lock);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Locked Folder</CardTitle>
+        <CardDescription>
+          Encrypted on this device before upload. It locks itself after 10 minutes without activity.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-wrap gap-2">
+        {status === "unlocked" ? (
+          <Button variant="outline" onClick={lock}>
+            <Lock /> Lock now
+          </Button>
+        ) : null}
+        <Button variant="outline" nativeButton={false} render={<Link href="/vault" />}>
+          <LockKeyhole /> {status === "none" ? "Set up Locked Folder" : "Open Locked Folder"}
+        </Button>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -57,7 +97,7 @@ function Row({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex justify-between gap-4">
       <span className="text-muted-foreground">{label}</span>
-      <span className="truncate font-medium">{value}</span>
+      <span className="truncate font-semibold">{value}</span>
     </div>
   );
 }
@@ -93,7 +133,7 @@ function Invites() {
             <Plus /> Create
           </Button>
         </form>
-        <ul className="divide-y rounded-lg border text-sm">
+        <ul className="divide-y rounded-xl border text-sm">
           {data?.invites.length === 0 && <li className="p-3 text-muted-foreground">No invites yet.</li>}
           {data?.invites.map((inv) => {
             const expired = inv.expiresAt && new Date(inv.expiresAt) < new Date();
@@ -111,7 +151,7 @@ function Invites() {
                         : "Open"}
                 </span>
                 {!inv.usedBy && !expired && (
-                  <Button size="icon-xs" variant="ghost" aria-label="Copy code" onClick={() => navigator.clipboard.writeText(inv.code)}>
+                  <Button size="icon-sm" variant="ghost" aria-label="Copy code" onClick={() => navigator.clipboard.writeText(inv.code).then(() => toast.success("Invite code copied"))}>
                     <Copy />
                   </Button>
                 )}

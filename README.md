@@ -48,5 +48,6 @@ Next.js 16 (App Router, Turbopack) · React 19 · TypeScript · Tailwind 4 + sha
 
 - ✅ Phase 1: login, storage channel, folders, streaming chunked upload/download, dedupe, preview
 - ✅ Phase 1.5: thumbnails, gallery timeline, lightbox, move, folder upload, parallel downloads
-- ⏳ Phase 2: client-side encryption & Vault
+- ✅ Phase 2: client-side encryption & Vault (see docs/encryption.md)
+- 🧪 Phase 2.5: redesign + collections (Updates, Albums, Documents, Screenshots, Favourites, People, Places; faces and places are computed on-device)
 - ⏳ Phase 3: Android app with background backup

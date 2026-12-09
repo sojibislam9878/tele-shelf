@@ -4,8 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Download, Loader2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAppSession } from "@/components/layout/app-session";
-import { getAuthorizedClient } from "@/lib/telegram/client";
-import { fileToBlob } from "@/lib/telegram/download";
+import { decryptThumb, plainBlob, storedBytes } from "@/lib/files/file-io";
 import { loadThumbnail } from "@/lib/media/thumb-loader";
 import { fileKind, formatBytes, formatDate, PREVIEW_LIMIT } from "@/lib/format";
 import type { FileDTO } from "@/types";
@@ -110,12 +109,11 @@ function PreviewMedia({ file }: { file: FileDTO }) {
   useEffect(() => {
     const controller = new AbortController();
     let objectUrl: string | null = null;
-    void loadThumbnail(file.id, file.thumbMsgId).then((u) => !controller.signal.aborted && setPlaceholder(u));
+    void loadThumbnail(file.id, file.thumbMsgId, file.encrypted ? (b) => decryptThumb(file, b) : undefined).then((u) => !controller.signal.aborted && setPlaceholder(u));
     if (!tooBig) {
       (async () => {
         try {
-          const client = await getAuthorizedClient();
-          const blob = await fileToBlob(client, peer, file.chunks, file.mimeType, (n) => setLoaded((l) => l + n), controller.signal);
+          const blob = await plainBlob(peer, file, (n) => setLoaded((l) => l + n), controller.signal);
           objectUrl = URL.createObjectURL(blob);
           setUrl(objectUrl);
         } catch (e) {
@@ -141,7 +139,7 @@ function PreviewMedia({ file }: { file: FileDTO }) {
         )}
         <div className="absolute bottom-6 flex items-center gap-2 rounded-full bg-black/60 px-3 py-1.5 text-xs text-white/90">
           <Loader2 className="size-3.5 animate-spin" />
-          {formatBytes(loaded)} / {formatBytes(file.size)}
+          {Math.round((loaded / Math.max(1, storedBytes(file))) * 100)}% of {formatBytes(file.size)}
         </div>
       </>
     );

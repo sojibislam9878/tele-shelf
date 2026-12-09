@@ -1,13 +1,17 @@
 "use client";
 
 // Streaming, chunked upload straight from the browser to Telegram.
-// Reads the File in 512 KB parts (never the whole file in memory) and splits
-// files larger than CHUNK_BYTES into several Telegram documents (FR-F4).
+// Data is read part by part (512 KB, never the whole file in memory) from a
+// PartSource, and split into several Telegram documents when larger than
+// PARTS_PER_CHUNK parts (FR-F4). Encrypted sources yield one encrypted
+// segment per part (docs/encryption.md).
+//
 // Note: `Buffer` is deliberately NOT imported. GramJS checks `instanceof Buffer`
 // against the Buffer that the bundler injects as a global; importing the
 // "buffer" package here gives a different class and GramJS rejects it.
 import { Api, errors, type TelegramClient } from "telegram";
 import { generateRandomLong } from "telegram/Helpers";
+import { encryptSegment, SEGMENT_PLAIN, type FileCrypto } from "@/lib/crypto/file-crypto";
 
 export const PART_SIZE = 512 * 1024; // Telegram's max part size
 export const PARTS_PER_CHUNK = 3800; // Telegram allows 4000 parts (≈2 GB); keep a margin
@@ -19,8 +23,32 @@ export type UploadedChunk = { index: number; messageId: number; size: number };
 
 type Peer = Api.TypeInputPeer;
 
-export function chunkCount(size: number) {
-  return Math.max(1, Math.ceil(size / CHUNK_BYTES));
+/** Where upload bytes come from. Every part except the last is exactly PART_SIZE. */
+export type PartSource = {
+  totalBytes: number; // bytes that will be uploaded (ciphertext size when encrypted)
+  partCount: number;
+  readPart: (index: number) => Promise<Uint8Array>;
+};
+
+export function plainSource(file: Blob): PartSource {
+  return {
+    totalBytes: file.size,
+    partCount: Math.max(1, Math.ceil(file.size / PART_SIZE)),
+    readPart: async (i) => new Uint8Array(await file.slice(i * PART_SIZE, (i + 1) * PART_SIZE).arrayBuffer()),
+  };
+}
+
+/** Encrypts on the fly: plaintext segment i → ciphertext part i (exactly 512 KiB, except the last). */
+export function encryptedSource(file: Blob, fc: FileCrypto): PartSource {
+  const partCount = Math.max(1, Math.ceil(file.size / SEGMENT_PLAIN));
+  return {
+    totalBytes: file.size + partCount * (PART_SIZE - SEGMENT_PLAIN),
+    partCount,
+    readPart: async (i) => {
+      const plain = new Uint8Array(await file.slice(i * SEGMENT_PLAIN, (i + 1) * SEGMENT_PLAIN).arrayBuffer());
+      return encryptSegment(fc, i, plain, i === partCount - 1);
+    },
+  };
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -42,29 +70,33 @@ async function withRetry<T>(fn: () => Promise<T>, signal?: AbortSignal, attempts
   }
 }
 
+/** Uploads parts [first, first+count) of a source as one Telegram file. */
 async function uploadParts(
   client: TelegramClient,
-  blob: Blob,
+  source: PartSource,
+  first: number,
+  count: number,
+  chunkBytes: number,
   name: string,
   onBytes: (n: number) => void,
   signal?: AbortSignal,
 ): Promise<Api.TypeInputFile> {
   const fileId = generateRandomLong();
-  const totalParts = Math.ceil(blob.size / PART_SIZE);
-  const isBig = blob.size > BIG_FILE_THRESHOLD;
+  const isBig = chunkBytes > BIG_FILE_THRESHOLD;
   let next = 0;
 
   const worker = async () => {
     for (;;) {
       const part = next++;
-      if (part >= totalParts) return;
+      if (part >= count) return;
       signal?.throwIfAborted();
-      const bytes = Buffer.from(await blob.slice(part * PART_SIZE, (part + 1) * PART_SIZE).arrayBuffer());
+      const data = await source.readPart(first + part);
+      const bytes = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
       await withRetry(
         () =>
           client.invoke(
             isBig
-              ? new Api.upload.SaveBigFilePart({ fileId, filePart: part, fileTotalParts: totalParts, bytes })
+              ? new Api.upload.SaveBigFilePart({ fileId, filePart: part, fileTotalParts: count, bytes })
               : new Api.upload.SaveFilePart({ fileId, filePart: part, bytes }),
           ),
         signal,
@@ -72,11 +104,11 @@ async function uploadParts(
       onBytes(bytes.length);
     }
   };
-  await Promise.all(Array.from({ length: Math.min(WORKERS, totalParts) }, worker));
+  await Promise.all(Array.from({ length: Math.min(WORKERS, count) }, worker));
 
   return isBig
-    ? new Api.InputFileBig({ id: fileId, parts: totalParts, name })
-    : new Api.InputFile({ id: fileId, parts: totalParts, name, md5Checksum: "" });
+    ? new Api.InputFileBig({ id: fileId, parts: count, name })
+    : new Api.InputFile({ id: fileId, parts: count, name, md5Checksum: "" });
 }
 
 /** Sends an uploaded file as a document (forceFile: never recompressed). Returns the message id. */
@@ -120,45 +152,50 @@ async function sendDocument(
 }
 
 export type UploadOptions = {
+  /** Telegram-visible file name for chunk i of count. */
+  name: (index: number, count: number) => string;
+  /** Telegram-visible mime type. */
+  mimeType: string;
   /** Caption for chunk i of count (recovery metadata, see PROJECT_REQUIREMENTS §4). */
-  caption: (index: number, count: number) => string;
+  caption: (index: number, count: number) => Promise<string> | string;
   onBytes: (n: number) => void;
   signal?: AbortSignal;
 };
 
-export async function uploadFileToChannel(
+export async function uploadToChannel(
   client: TelegramClient,
   peer: Peer,
-  file: File,
+  source: PartSource,
   opts: UploadOptions,
 ): Promise<UploadedChunk[]> {
-  if (file.size === 0) throw new Error("Empty files can't be stored in Telegram");
-  const count = chunkCount(file.size);
+  if (source.totalBytes === 0) throw new Error("Empty files can't be stored in Telegram");
+  const count = Math.ceil(source.partCount / PARTS_PER_CHUNK);
   const chunks: UploadedChunk[] = [];
 
   for (let i = 0; i < count; i++) {
-    const blob = file.slice(i * CHUNK_BYTES, (i + 1) * CHUNK_BYTES);
-    const name = count > 1 ? `${file.name}.part${i + 1}of${count}` : file.name;
-    const input = await uploadParts(client, blob, name, opts.onBytes, opts.signal);
-    const messageId = await sendDocument(client, peer, input, file.type, name, opts.caption(i, count), opts.signal);
-    chunks.push({ index: i, messageId, size: blob.size });
+    const first = i * PARTS_PER_CHUNK;
+    const parts = Math.min(PARTS_PER_CHUNK, source.partCount - first);
+    const bytes = Math.min(CHUNK_BYTES, source.totalBytes - first * PART_SIZE);
+    const input = await uploadParts(client, source, first, parts, bytes, opts.name(i, count), opts.onBytes, opts.signal);
+    const messageId = await sendDocument(client, peer, input, opts.mimeType, opts.name(i, count), await opts.caption(i, count), opts.signal);
+    chunks.push({ index: i, messageId, size: bytes });
   }
   return chunks;
 }
 
-/** Uploads a thumbnail as its own small message. Returns the message id. */
+/** Uploads a thumbnail (already encrypted, for vault files) as its own small message. */
 export async function uploadThumbnail(
   client: TelegramClient,
   peer: Peer,
   blob: Blob,
-  sha256: string,
-  signal?: AbortSignal,
+  opts: { name: string; caption: string; signal?: AbortSignal },
 ): Promise<number> {
-  const file = new File([blob], `${sha256.slice(0, 16)}.thumb.webp`, { type: "image/webp" });
-  const [chunk] = await uploadFileToChannel(client, peer, file, {
-    caption: () => `#teleshelf-thumb v1 ${JSON.stringify({ h: sha256 })}`,
+  const [chunk] = await uploadToChannel(client, peer, plainSource(blob), {
+    name: () => opts.name,
+    mimeType: blob.type || "application/octet-stream",
+    caption: () => opts.caption,
     onBytes: () => {},
-    signal,
+    signal: opts.signal,
   });
   return chunk.messageId;
 }

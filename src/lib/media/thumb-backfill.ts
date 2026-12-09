@@ -30,7 +30,8 @@ export function setBackfillPeer(peer: Api.TypeInputPeer | null) {
 
 export function canBackfill(file: FileDTO) {
   const size = Number(file.size);
-  if (file.thumbMsgId || failed.has(file.id)) return false;
+  // Vault files get thumbnails at upload time; backfill would need the vault unlocked.
+  if (file.encrypted || file.thumbMsgId || failed.has(file.id)) return false;
   if (file.mimeType.startsWith("image/")) return size <= MAX_IMAGE;
   if (file.mimeType.startsWith("video/")) return size <= MAX_VIDEO;
   return false;
@@ -43,7 +44,10 @@ async function processOne(file: FileDTO): Promise<BackfillResult | null> {
   const thumb = await makeThumbnail(blob, file.mimeType);
   if (!thumb) return null;
   const exif = await exifTakenAt(blob, file.mimeType);
-  const thumbMsgId = await uploadThumbnail(client, peerRef, thumb.blob, file.sha256);
+  const thumbMsgId = await uploadThumbnail(client, peerRef, thumb.blob, {
+    name: `${file.sha256.slice(0, 16)}.thumb.webp`,
+    caption: `#teleshelf-thumb v1 ${JSON.stringify({ h: file.sha256 })}`,
+  });
   await api.updateFile(file.id, {
     thumbMsgId,
     width: thumb.width,
