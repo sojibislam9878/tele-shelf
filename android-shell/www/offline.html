@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+    <title>Tele-Shelf</title>
+    <style>
+      html, body { height: 100%; margin: 0; }
+      body {
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+        padding: 24px; box-sizing: border-box; text-align: center;
+        font: 16px/1.5 system-ui, sans-serif; background: #0f1420; color: #e7ebf3;
+      }
+      h1 { margin: 8px 0 0; font-size: 22px; }
+      p { margin: 0; color: #9aa4b6; max-width: 20rem; }
+      button {
+        margin-top: 12px; border: 0; border-radius: 999px; padding: 12px 28px;
+        background: #2c58d8; color: #fff; font: inherit; font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="#9aa4b6" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+      <path d="M2 8.8a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16.1a5 5 0 0 1 7 0M12 20h.01" /><path d="M3 3l18 18" />
+    </svg>
+    <h1>You're offline</h1>
+    <p>Tele-Shelf needs the internet to reach your files. Check your connection and try again.</p>
+    <button onclick="location.replace('https://tele-shelf.vercel.app')">Try again</button>
+  </body>
+</html>

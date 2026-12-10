@@ -1,0 +1,67 @@
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+    paths: ["android-shell/**", ".github/workflows/android-apk.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write # publish the APK to the android-latest release
+
+concurrency:
+  group: android-apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android-shell
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install Capacitor
+        run: npm install --no-audit --no-fund
+
+      - name: Create the Android project
+        run: npx cap add android
+
+      - name: App icon and splash
+        run: npx capacitor-assets generate --android --iconBackgroundColor '#2c58d8' --splashBackgroundColor '#2c58d8'
+
+      - name: Sync
+        run: npx cap sync android
+
+      - name: Build APK
+        working-directory: android-shell/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/Tele-Shelf.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tele-Shelf-apk
+          path: Tele-Shelf.apk
+
+      - name: Publish to the android-latest release
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete android-latest --yes --cleanup-tag || true
+          gh release create android-latest Tele-Shelf.apk \
+            --prerelease \
+            --title "Tele-Shelf Android (test build)" \
+            --notes "Test APK built from ${GITHUB_SHA::7}. Opens https://tele-shelf.vercel.app as an app. Install on Android: download, open, allow installing from this source."

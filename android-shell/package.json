@@ -1,0 +1,11 @@
+{
+  "name": "tele-shelf-android-shell",
+  "private": true,
+  "description": "Android APK that opens the Tele-Shelf web app full screen. Built on GitHub Actions; see README.md.",
+  "devDependencies": {
+    "@capacitor/android": "^9.1.1",
+    "@capacitor/assets": "^4.0.0",
+    "@capacitor/cli": "^9.1.1",
+    "@capacitor/core": "^9.1.1"
+  }
+}

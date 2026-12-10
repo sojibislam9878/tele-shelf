@@ -1,0 +1,14 @@
+{
+  "appId": "app.teleshelf.android",
+  "appName": "Tele-Shelf",
+  "webDir": "www",
+  "server": {
+    "url": "https://tele-shelf.vercel.app",
+    "cleartext": false,
+    "errorPath": "offline.html"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#2c58d8"
+  }
+}

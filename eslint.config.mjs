@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Android shell (Capacitor), built separately on GitHub Actions.
+    "android-shell/**",
   ]),
 ]);
 
