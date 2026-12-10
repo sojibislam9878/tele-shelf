@@ -55,6 +55,9 @@ export function getClient(): Promise<TelegramClient> {
     const c = new TelegramClient(new StringSession(await loadSession()), apiId, apiHash, {
       connectionRetries: 5,
       useWSS: true, // browsers must use secure WebSockets
+      // How this login appears in Telegram > Settings > Devices, so people can recognise and end it.
+      deviceModel: "Tele-Shelf Web",
+      appVersion: "1.0",
     });
     c.setLogLevel("error" as never);
     let timer: ReturnType<typeof setTimeout> | undefined;

@@ -18,7 +18,8 @@ import { UploadPanel } from "@/components/upload/upload-panel";
 import { DialogHost } from "@/components/common/dialogs";
 import { Wordmark } from "@/components/common/wordmark";
 
-import { COLLECTIONS_NAV, MAIN_NAV, MOBILE_NAV, SETTINGS_NAV, STORAGE_NAV, type NavItem } from "./nav";
+import { COLLECTIONS_NAV, MAIN_NAV, MOBILE_NAV, ADMIN_NAV, SETTINGS_NAV, STORAGE_NAV, type NavItem } from "./nav";
+import { canAdmin } from "@/components/admin/admin-frame";
 import { setPlaceScanContext } from "@/lib/media/place-scan";
 import { setFaceScanContext } from "@/lib/media/face-scan";
 import { startAutoBackup } from "@/lib/backup/backup";
@@ -90,6 +91,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           router.replace("/login");
           return;
         }
+        if (e instanceof ApiError && e.code === "access_limited") return; // the API client is moving to /pending
         if ((e as Error).message === "TG_NOT_AUTHORIZED") {
           // Cookie is valid but this browser has no Telegram session (or it was revoked).
           router.replace("/login?relogin=1");
@@ -156,6 +158,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             ))}
           </nav>
           <div className="flex flex-col gap-1 px-3 pt-3">
+            {canAdmin(user) && <RailLink item={ADMIN_NAV} active={isActive(ADMIN_NAV.href)} />}
             <RailLink item={SETTINGS_NAV} active={isActive(SETTINGS_NAV.href)} />
             <p className="truncate px-4 pt-1 text-xs text-muted-foreground">
               Signed in as {user.firstName ?? (user.username ? `@${user.username}` : "you")}

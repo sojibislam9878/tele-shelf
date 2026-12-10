@@ -1,4 +1,4 @@
-import { Archive, Bell, Clock, FileText, FolderSync, PlayCircle, Trash2, FolderClosed, Heart, Images, LibraryBig, LockKeyhole, MapPin, MonitorSmartphone, Settings, Star, UsersRound } from "lucide-react";
+import { Archive, Bell, Clock, FileText, FolderSync, PlayCircle, Trash2, FolderClosed, Heart, Images, LibraryBig, LockKeyhole, MapPin, MonitorSmartphone, Settings, ShieldCheck, Star, UsersRound } from "lucide-react";
 
 export type NavItem = { href: string; label: string; icon: typeof Images };
 
@@ -27,6 +27,9 @@ export const STORAGE_NAV: NavItem[] = [
 ];
 
 export const SETTINGS_NAV: NavItem = { href: "/settings", label: "Settings", icon: Settings };
+
+/** Owners and admins only. */
+export const ADMIN_NAV: NavItem = { href: "/admin", label: "Admin", icon: ShieldCheck };
 
 /** Mobile bottom bar: Collections is a hub page for everything in COLLECTIONS_NAV (+ Updates). */
 export const MOBILE_NAV: (NavItem & { matches?: string[] })[] = [

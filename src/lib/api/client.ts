@@ -8,7 +8,10 @@ import type {
   FolderContents,
   FolderDTO,
   InviteDTO,
-  PendingUserDTO,
+  Access,
+  ActivityDTO,
+  AdminStatsDTO,
+  AdminUserDTO,
   ListFilter,
   PersonDTO,
   PlaceDTO,
@@ -34,6 +37,17 @@ export class ApiError extends Error {
   }
 }
 
+let leavingForPending = false;
+
+/** Access was suspended or expired mid-session: refresh the cookie and show the waiting page. */
+function goToPending() {
+  if (leavingForPending || window.location.pathname === "/pending") return;
+  leavingForPending = true;
+  // Full load on purpose: the refreshed cookie must reach the proxy.
+  // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+  void fetch("/api/auth/status").finally(() => window.location.assign("/pending"));
+}
+
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
   const res = await fetch(url, {
     method,
@@ -41,16 +55,20 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
+  if (res.status === 403 && data.error === "access_limited") goToPending();
   if (!res.ok) throw new ApiError(res.status, data.error ?? "error", data.message ?? res.statusText);
   return data as T;
 }
 
 export const api = {
   verify: (session: string, inviteCode?: string) =>
-    request<{ user: UserDTO }>("POST", "/api/auth/verify", { session, inviteCode }),
+    request<{ user: UserDTO; access: Access }>("POST", "/api/auth/verify", { session, inviteCode }),
   authStatus: () =>
-    request<{ status: "PENDING" | "ACTIVE"; firstName: string | null; username: string | null }>("GET", "/api/auth/status"),
-  activate: (code: string) => request<{ status: "PENDING" | "ACTIVE" }>("POST", "/api/auth/activate", { code }),
+    request<{ access: Access; accessUntil: string | null; firstName: string | null; username: string | null }>(
+      "GET",
+      "/api/auth/status",
+    ),
+  activate: (code: string) => request<{ ok: true }>("POST", "/api/auth/activate", { code }),
   logout: () => request<{ ok: true }>("POST", "/api/auth/logout"),
   me: () => request<{ user: UserDTO }>("GET", "/api/auth/me"),
   setStorageChannel: (storageChannel: string, storageHash: string) =>
@@ -164,7 +182,20 @@ export const api = {
   updateInvite: (id: string, data: { note?: string | null; expiresAt?: string | null; regenerate?: boolean }) =>
     request<{ invite: InviteDTO }>("PATCH", `/api/admin/invites/${id}`, data),
   deleteInvite: (id: string) => request<{ ok: true }>("DELETE", `/api/admin/invites/${id}`),
-  pendingUsers: () => request<{ users: PendingUserDTO[] }>("GET", "/api/admin/users"),
-  approveUser: (id: string) => request<{ ok: true }>("PATCH", `/api/admin/users/${id}`, { status: "ACTIVE" }),
-  rejectUser: (id: string) => request<{ ok: true }>("DELETE", `/api/admin/users/${id}`),
+  users: () => request<{ users: AdminUserDTO[]; viewerIsOwner: boolean }>("GET", "/api/admin/users"),
+  adminStats: () => request<AdminStatsDTO>("GET", "/api/admin/stats"),
+  activity: (before?: string) =>
+    request<{ items: ActivityDTO[]; more: boolean }>("GET", `/api/admin/activity${before ? `?before=${encodeURIComponent(before)}` : ""}`),
+  addUser: (data: {
+    telegramId: string;
+    firstName?: string | null;
+    username?: string | null;
+    role?: "ADMIN" | "USER";
+    accessUntil?: string | null;
+  }) => request<{ id: string }>("POST", "/api/admin/users", data),
+  updateUser: (
+    id: string,
+    data: { status?: "ACTIVE" | "SUSPENDED"; accessUntil?: string | null; role?: "ADMIN" | "USER" },
+  ) => request<{ ok: true }>("PATCH", `/api/admin/users/${id}`, data),
+  deleteUser: (id: string) => request<{ ok: true }>("DELETE", `/api/admin/users/${id}`),
 };

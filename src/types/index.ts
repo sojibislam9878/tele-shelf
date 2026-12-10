@@ -6,7 +6,10 @@ export type UserDTO = {
   firstName: string | null;
   username: string | null;
   role: "ADMIN" | "USER";
-  status: "PENDING" | "ACTIVE";
+  status: "PENDING" | "ACTIVE" | "SUSPENDED";
+  accessUntil: string | null;
+  /** In ADMIN_TELEGRAM_IDS: full rights, can't be changed from the app. */
+  isOwner?: boolean;
   storageChannel: string | null;
   storageHash: string | null;
 };
@@ -51,12 +54,24 @@ export type FolderContents = {
   files: FileDTO[];
 };
 
-export type PendingUserDTO = {
+export type Access = "PENDING" | "ACTIVE" | "SUSPENDED" | "EXPIRED";
+
+export type AdminUserDTO = {
   id: string;
   telegramId: string;
   firstName: string | null;
   username: string | null;
+  role: "ADMIN" | "USER";
+  status: "PENDING" | "ACTIVE" | "SUSPENDED";
+  accessUntil: string | null;
   createdAt: string;
+  invite: { code: string; note: string | null } | null;
+  lastActiveAt: string | null;
+  access: Access;
+  fileCount: number;
+  bytes: string;
+  isOwner: boolean;
+  isMe: boolean;
 };
 
 export type InviteDTO = {
@@ -107,4 +122,23 @@ export type CollectionsDTO = {
   albums: { count: number };
   people: { count: number };
   places: { count: number };
+};
+
+export type ActivityDTO = {
+  id: string;
+  type: string;
+  data: Record<string, string | null | undefined> | null;
+  createdAt: string;
+};
+
+export type AdminStatsDTO = {
+  people: { total: number; PENDING: number; ACTIVE: number; SUSPENDED: number; EXPIRED: number; admins: number; activeWeek: number };
+  files: {
+    count: number;
+    bytes: string;
+    kinds: Record<"photos" | "videos" | "documents", { count: number; bytes: string }>;
+  };
+  uploadsThisWeek: number;
+  days: { day: string; uploads: number; uploadedBytes: string; storageBytes: string; signups: number }[];
+  invites: { total: number; used: number; open: number; expired: number };
 };

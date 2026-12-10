@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
 import { handle, HttpError, json, parseBody, requireAdmin } from "@/lib/api/server";
+import { actorById, logActivity } from "@/lib/activity";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -14,7 +15,7 @@ const Patch = z.object({
 
 // PATCH /api/admin/invites/:id: edit the note, change the expiry, or issue a new code.
 export const PATCH = handle(async (req: Request, { params }: Ctx) => {
-  await requireAdmin();
+  const me = await requireAdmin();
   const { id } = await params;
   const body = await parseBody(req, Patch);
   const invite = await prisma.invite.findUnique({ where: { id } });
@@ -31,13 +32,22 @@ export const PATCH = handle(async (req: Request, { params }: Ctx) => {
     },
     include: { usedBy: { select: { firstName: true, username: true } } },
   });
+  const actor = await actorById(me.sub);
+  const about = { inviteCode: invite.code, inviteNote: updated.note };
+  if (body.regenerate) await logActivity("invite.regenerated", { actor, data: { ...about, newCode: updated.code } });
+  if (body.expiresAt !== undefined) await logActivity("invite.expiry", { actor, data: { ...about, until: body.expiresAt } });
+  if (body.note !== undefined && body.note !== invite.note) await logActivity("invite.note", { actor, data: about });
   return json({ invite: updated });
 });
 
 // DELETE /api/admin/invites/:id: revoke an invite. A user who already joined with it keeps their account.
 export const DELETE = handle(async (_req: Request, { params }: Ctx) => {
-  await requireAdmin();
+  const me = await requireAdmin();
   const { id } = await params;
+  const invite = await prisma.invite.findUnique({ where: { id } });
   await prisma.invite.deleteMany({ where: { id } });
+  if (invite) {
+    await logActivity("invite.deleted", { actor: await actorById(me.sub), data: { inviteCode: invite.code, inviteNote: invite.note } });
+  }
   return json({ ok: true });
 });

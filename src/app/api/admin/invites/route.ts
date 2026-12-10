@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
 import { handle, HttpError, json, parseBody, requireAdmin } from "@/lib/api/server";
+import { actorById, logActivity } from "@/lib/activity";
 
 // GET /api/admin/invites
 export const GET = handle(async () => {
@@ -21,7 +22,7 @@ const Body = z.object({
 
 // POST /api/admin/invites: create a single-use invite code.
 export const POST = handle(async (req: Request) => {
-  await requireAdmin();
+  const me = await requireAdmin();
   const { note, expiresAt } = await parseBody(req, Body);
   if (expiresAt && new Date(expiresAt) <= new Date()) {
     throw new HttpError(400, "invalid_expiry", "The expiry date must be in the future.");
@@ -32,6 +33,10 @@ export const POST = handle(async (req: Request) => {
       note,
       expiresAt: expiresAt ? new Date(expiresAt) : null,
     },
+  });
+  await logActivity("invite.created", {
+    actor: await actorById(me.sub),
+    data: { inviteCode: invite.code, inviteNote: invite.note, until: invite.expiresAt },
   });
   return json({ invite }, { status: 201 });
 });

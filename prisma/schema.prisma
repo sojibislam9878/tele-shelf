@@ -15,10 +15,12 @@ enum Role {
   USER
 }
 
-// PENDING: signed in with Telegram but no invite verified yet; can't use the app.
+// PENDING: signed in but no invite verified yet. SUSPENDED: access paused by an admin.
+// Neither can use the app. An ACTIVE user past accessUntil is treated as expired.
 enum UserStatus {
   PENDING
   ACTIVE
+  SUSPENDED
 }
 
 model User {
@@ -28,6 +30,8 @@ model User {
   username       String?
   role           Role       @default(USER)
   status         UserStatus @default(ACTIVE)
+  accessUntil    DateTime? // access ends after this; null = no limit
+  lastActiveAt   DateTime? // last time they used the app (updated at most every few minutes)
   storageChannel BigInt? // Telegram channel id used as storage
   storageHash    BigInt? // channel access_hash (per Telegram account, stable across sessions)
   vaultKeys      Json? // wrapped vault key + KDF params; see docs/encryption.md
@@ -40,6 +44,9 @@ model User {
   albums  Album[]
   people  Person[]
   faces   Face[]
+
+  activityDone  Activity[] @relation("ActivityActor")
+  activityAbout Activity[] @relation("ActivityTarget")
 }
 
 model Folder {
@@ -181,4 +188,20 @@ model Face {
 
   @@index([userId, personId])
   @@index([fileId])
+}
+
+// Admin activity feed: sign-ups and what admins changed. Names are copied into `data`,
+// so entries still read correctly after an account is deleted.
+model Activity {
+  id        String   @id @default(cuid())
+  type      String // e.g. user.joined, user.paused, invite.created
+  actorId   String? // who did it (null = the person themselves / the system)
+  targetId  String? // who it was about
+  data      Json? // { actorName, targetName, until, role, inviteNote, ... }
+  createdAt DateTime @default(now())
+
+  actor  User? @relation("ActivityActor", fields: [actorId], references: [id], onDelete: SetNull)
+  target User? @relation("ActivityTarget", fields: [targetId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
 }

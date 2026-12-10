@@ -2,12 +2,11 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Lock, LockKeyhole, LogOut } from "lucide-react";
+import { Lock, LockKeyhole, LogOut, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useAppSession } from "@/components/layout/app-session";
-import { InvitesCard } from "@/components/settings/invites-card";
-import { PendingUsersCard } from "@/components/settings/pending-users-card";
+import { canAdmin } from "@/components/admin/admin-frame";
 import { api } from "@/lib/api/client";
 import { telegramLogout } from "@/lib/telegram/client";
 import { STORAGE_CHANNEL_TITLE } from "@/lib/telegram/channel";
@@ -48,7 +47,7 @@ export function SettingsView() {
           <Row label="Name" value={user.firstName ?? "-"} />
           <Row label="Username" value={user.username ? `@${user.username}` : "-"} />
           <Row label="Telegram ID" value={user.telegramId} />
-          <Row label="Role" value={user.role === "ADMIN" ? "Admin" : "User"} />
+          <Row label="Role" value={user.isOwner ? "Owner" : user.role === "ADMIN" ? "Admin" : "User"} />
           <p className="text-xs text-muted-foreground">
             Keep your Telegram account active. Telegram deletes accounts after a period of inactivity (6 months by default), and
             your files would be lost with it.
@@ -60,8 +59,19 @@ export function SettingsView() {
       </Card>
 
       <VaultCard />
-      {user.role === "ADMIN" && <PendingUsersCard />}
-      {user.role === "ADMIN" && <InvitesCard />}
+      {canAdmin(user) && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Admin</CardTitle>
+            <CardDescription>People, invites and usage numbers for everyone on Tele-Shelf.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button nativeButton={false} render={<Link href="/admin" />}>
+              <ShieldCheck /> Open admin dashboard
+            </Button>
+          </CardContent>
+        </Card>
+      )}
       </div>
     </div>
   );

@@ -1,8 +1,9 @@
 import "server-only";
 import { prisma } from "@/lib/db/prisma";
 import type { Prisma, User } from "@/generated/prisma/client";
-import { SESSION_COOKIE, signSession } from "./jwt";
-import { adminTelegramIds, SESSION_COOKIE_OPTIONS, setSessionCookie } from "./session";
+import { adminTelegramIds, setSessionCookie } from "./session";
+import { effectiveAccess, forgetAccess } from "./access";
+import { logActivity } from "@/lib/activity";
 
 export type TelegramIdentity = { telegramId: string; firstName: string | null; username: string | null };
 
@@ -18,15 +19,17 @@ export async function findUsableInvite(tx: Tx, code: string | undefined) {
 
 /**
  * Finds the user for a Telegram identity, or creates one. The single place accounts are
- * created, for both the Telegram login button and the phone-number login.
+ * created.
  * New users are ACTIVE if they are an admin or bring a valid invite, otherwise PENDING
  * (signed in, but waiting for verification).
  */
 export async function upsertTelegramUser(identity: TelegramIdentity, inviteCode?: string): Promise<User> {
   const telegramId = BigInt(identity.telegramId);
   const isAdmin = adminTelegramIds().has(identity.telegramId);
+  // Set inside the transaction, logged after it commits.
+  const pending: { event?: { type: string; data?: Record<string, unknown> } } = {};
 
-  return prisma.$transaction(async (tx) => {
+  const user = await prisma.$transaction(async (tx) => {
     const existing = await tx.user.findUnique({ where: { telegramId } });
     if (existing) {
       let user = await tx.user.update({
@@ -38,7 +41,13 @@ export async function upsertTelegramUser(identity: TelegramIdentity, inviteCode?
         },
       });
       // A pending user who arrives with a valid invite link gets verified.
-      if (user.status === "PENDING" && inviteCode) user = (await activateWithInvite(tx, user.id, inviteCode)) ?? user;
+      if (user.status === "PENDING" && inviteCode) {
+        const activated = await activateWithInvite(tx, user.id, inviteCode);
+        if (activated) {
+          user = activated;
+          pending.event = { type: "user.activated", data: { inviteCode } };
+        }
+      }
       return user;
     }
 
@@ -53,8 +62,11 @@ export async function upsertTelegramUser(identity: TelegramIdentity, inviteCode?
       },
     });
     if (invite) await tx.invite.update({ where: { id: invite.id }, data: { usedById: created.id } });
+    pending.event = { type: created.status === "PENDING" ? "user.waiting" : "user.joined", data: invite ? { inviteNote: invite.note, inviteCode: invite.code } : {} };
     return created;
   });
+  if (pending.event) await logActivity(pending.event.type, { target: user, data: pending.event.data });
+  return user;
 }
 
 /** Consumes the invite and activates the user. Null if the code isn't usable. */
@@ -67,14 +79,11 @@ export async function activateWithInvite(tx: Tx, userId: string, code: string): 
   return tx.user.update({ where: { id: userId }, data: { status: "ACTIVE" } });
 }
 
-const claimsOf = (user: User) => ({ sub: user.id, tg: user.telegramId.toString(), role: user.role, status: user.status });
+const claimsOf = (user: User) => ({ sub: user.id, tg: user.telegramId.toString(), role: user.role, status: effectiveAccess(user) });
 
 /** Sets our session cookie for this user (route handlers returning plain Responses). */
 export function signIn(user: User) {
+  forgetAccess(user.id);
   return setSessionCookie(claimsOf(user));
 }
 
-/** Session cookie as [name, value, options], for setting directly on a NextResponse (e.g. a redirect). */
-export async function sessionCookieFor(user: User) {
-  return [SESSION_COOKIE, await signSession(claimsOf(user)), SESSION_COOKIE_OPTIONS] as const;
-}

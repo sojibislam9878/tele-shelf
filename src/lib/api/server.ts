@@ -3,6 +3,7 @@ import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { getSession } from "@/lib/auth/session";
 import type { SessionClaims } from "@/lib/auth/jwt";
+import { ACCESS_MESSAGES, currentAccess, isOwner } from "@/lib/auth/access";
 
 /** JSON response that serializes BigInt (Prisma ids/sizes) as strings. */
 export function json(data: unknown, init?: ResponseInit) {
@@ -34,17 +35,31 @@ export async function requireAnySession(): Promise<SessionClaims> {
   return s;
 }
 
-/** A signed-in, verified user. Pending accounts can't use the app. */
+/**
+ * A signed-in user who may use the app right now. Checked against the database (briefly cached),
+ * so suspension, expiry and role changes apply without waiting for the cookie to refresh.
+ */
 export async function requireSession(): Promise<SessionClaims> {
   const s = await requireAnySession();
-  if (s.status === "PENDING") throw new HttpError(403, "pending_verification", "Your account is waiting for verification.");
-  return s;
+  const now = await currentAccess(s.sub);
+  if (!now) throw new HttpError(401, "unauthorized");
+  if (now.access !== "ACTIVE") throw new HttpError(403, "access_limited", ACCESS_MESSAGES[now.access]);
+  return { ...s, role: now.role, status: "ACTIVE" };
 }
 
-export async function requireAdmin(): Promise<SessionClaims> {
+/** Owner or admin: day-to-day management (approve, pause, access dates, invites). */
+export async function requireAdmin(): Promise<SessionClaims & { owner: boolean }> {
   const s = await requireSession();
-  if (s.role !== "ADMIN") throw new HttpError(403, "forbidden");
-  return s;
+  const owner = isOwner(s.tg);
+  if (s.role !== "ADMIN" && !owner) throw new HttpError(403, "forbidden");
+  return { ...s, owner };
+}
+
+/** Owner only (ADMIN_TELEGRAM_IDS): roles and deleting accounts. */
+export async function requireOwner(): Promise<SessionClaims & { owner: true }> {
+  const s = await requireAdmin();
+  if (!s.owner) throw new HttpError(403, "owner_only", "Only an owner can do this.");
+  return { ...s, owner: true };
 }
 
 export async function parseBody<T extends z.ZodType>(req: Request, schema: T): Promise<z.infer<T>> {

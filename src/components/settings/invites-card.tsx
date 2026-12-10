@@ -6,9 +6,7 @@ import { CalendarClock, Copy, Infinity as InfinityIcon, Link2, MoreVertical, Pen
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -21,9 +19,9 @@ import {
 import { api } from "@/lib/api/client";
 import { formatDate } from "@/lib/format";
 import { confirmDialog, nameDialog } from "@/components/common/dialogs";
+import { DateDialog, DAY, endOfDay, toDateInput } from "@/components/common/date-dialog";
 import type { InviteDTO } from "@/types";
 
-const DAY = 86_400_000;
 // Value is days from now; 0 = never, -1 = a custom date.
 const EXPIRY_CHOICES = [
   { label: "Never", days: 0 },
@@ -33,22 +31,12 @@ const EXPIRY_CHOICES = [
   { label: "Custom date…", days: -1 },
 ] as const;
 
-/** End of the chosen local day, as ISO. */
-function endOfDay(dateInput: string) {
-  return new Date(`${dateInput}T23:59:59`).toISOString();
-}
 
 const SELECT =
   "h-9 rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
 
 function inviteLink(code: string) {
   return `${window.location.origin}/login?invite=${encodeURIComponent(code)}`;
-}
-
-/** Local date (yyyy-mm-dd) for an <input type="date">. */
-function toDateInput(d: Date) {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
 function copy(text: string, what: string) {
@@ -253,73 +241,27 @@ export function InvitesCard() {
         </ul>
       </CardContent>
 
-      <ExpiryDateDialog
-        invite={dateFor}
+      <DateDialog
+        request={
+          dateFor && {
+            key: dateFor.id,
+            title: "Change expiry date",
+            description: (
+              <>
+                Invite <code className="font-mono">{dateFor.code}</code> works until the end of this day.
+              </>
+            ),
+            label: "Expires on",
+            initial: dateFor.expiresAt,
+          }
+        }
         onClose={() => setDateFor(null)}
-        onSave={async (inv, date) => {
+        onSave={async (iso) => {
+          const inv = dateFor;
           setDateFor(null);
-          await update(inv, { expiresAt: date.toISOString() }, `Valid until ${formatDate(date.toISOString())}`);
+          if (inv) await update(inv, { expiresAt: iso }, `Valid until ${formatDate(iso)}`);
         }}
       />
     </Card>
-  );
-}
-
-function ExpiryDateDialog({
-  invite,
-  onClose,
-  onSave,
-}: {
-  invite: InviteDTO | null;
-  onClose: () => void;
-  onSave: (inv: InviteDTO, date: Date) => void;
-}) {
-  return (
-    <Dialog open={!!invite} onOpenChange={(open) => !open && onClose()}>
-      {invite && (
-        <DialogContent className="sm:max-w-sm">
-          <ExpiryDateForm key={invite.id} invite={invite} onClose={onClose} onSave={onSave} />
-        </DialogContent>
-      )}
-    </Dialog>
-  );
-}
-
-function ExpiryDateForm({ invite, onClose, onSave }: { invite: InviteDTO; onClose: () => void; onSave: (inv: InviteDTO, date: Date) => void }) {
-  const [today] = useState(() => toDateInput(new Date()));
-  const [value, setValue] = useState(() =>
-    invite.expiresAt && new Date(invite.expiresAt) > new Date()
-      ? toDateInput(new Date(invite.expiresAt))
-      : toDateInput(new Date(Date.now() + DAY)),
-  );
-  return (
-    <form
-      className="grid gap-4"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!value) return;
-        // Valid through the end of the chosen day, local time.
-        onSave(invite, new Date(endOfDay(value)));
-      }}
-    >
-      <DialogHeader>
-        <DialogTitle>Change expiry date</DialogTitle>
-        <DialogDescription>
-          Invite <code className="font-mono">{invite.code}</code> works until the end of this day.
-        </DialogDescription>
-      </DialogHeader>
-      <div className="space-y-2">
-        <Label htmlFor="invite-expiry">Expires on</Label>
-        <Input id="invite-expiry" type="date" min={today} value={value} onChange={(e) => setValue(e.target.value)} autoFocus />
-      </div>
-      <DialogFooter>
-        <Button type="button" variant="ghost" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button type="submit" disabled={!value}>
-          Save
-        </Button>
-      </DialogFooter>
-    </form>
   );
 }

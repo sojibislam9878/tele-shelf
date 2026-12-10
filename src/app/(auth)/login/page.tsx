@@ -1,14 +1,22 @@
 import { Suspense } from "react";
 import { Cloud, LockKeyhole, UserCheck } from "lucide-react";
 import { LoginForm } from "@/components/auth/login-form";
+import { LoginTrust } from "@/components/auth/login-trust";
 import { Wordmark } from "@/components/common/wordmark";
-import { telegramLoginConfigured } from "@/lib/auth/telegram-oidc";
+import { headers } from "next/headers";
+import { FALLBACK_COUNTRY, isCountry } from "@/lib/phone/countries";
 
 const FACTS = [
   { icon: Cloud, text: "Files live in a private channel on your own Telegram account." },
   { icon: LockKeyhole, text: "The Locked Folder encrypts documents on your device. Only you hold the key." },
-  { icon: UserCheck, text: "Invite-only. Sign in with Telegram, no new password." },
+  { icon: UserCheck, text: "Invite-only. Sign in with your Telegram number, no new password." },
 ];
+
+// Vercel tells us the visitor's country, so the phone field starts with the right code.
+async function LoginFormForVisitor() {
+  const geo = (await headers()).get("x-vercel-ip-country");
+  return <LoginForm defaultCountry={isCountry(geo) ? geo.toUpperCase() : FALLBACK_COUNTRY} />;
+}
 
 export default function LoginPage() {
   return (
@@ -30,10 +38,11 @@ export default function LoginPage() {
         </div>
         <p className="hidden text-sm text-muted-foreground md:block">Tele-Shelf is not affiliated with Telegram.</p>
       </section>
-      <section className="flex items-start justify-center px-6 pb-12 md:items-center md:p-14">
+      <section className="flex flex-col items-center gap-8 px-6 pb-12 md:justify-center md:p-14">
         <Suspense>
-          <LoginForm telegramLogin={telegramLoginConfigured()} />
+          <LoginFormForVisitor />
         </Suspense>
+        <LoginTrust />
       </section>
     </main>
   );

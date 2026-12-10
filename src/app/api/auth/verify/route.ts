@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { signIn, upsertTelegramUser } from "@/lib/auth/accounts";
+import { effectiveAccess } from "@/lib/auth/access";
 import { verifyTelegramSession } from "@/lib/auth/telegram-verify";
 import { handle, HttpError, json, parseBody } from "@/lib/api/server";
 
@@ -9,7 +10,7 @@ const Body = z.object({
 });
 
 // POST /api/auth/verify: exchange a Telegram session (used once, never stored) for our cookie.
-// New users without a valid invite are created as PENDING (signed in, waiting for verification).
+// New users without a valid invite are created PENDING. Anyone not ACTIVE goes to the /pending page.
 export const POST = handle(async (req: Request) => {
   const { session, inviteCode } = await parseBody(req, Body);
 
@@ -27,5 +28,5 @@ export const POST = handle(async (req: Request) => {
     inviteCode,
   );
   await signIn(user);
-  return json({ user });
+  return json({ user, access: effectiveAccess(user) });
 });

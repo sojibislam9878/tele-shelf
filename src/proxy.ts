@@ -7,16 +7,16 @@ export async function proxy(request: NextRequest) {
   const session = await verifySession(request.cookies.get(SESSION_COOKIE)?.value);
 
   if (pathname === "/login") {
-    if (session?.status === "PENDING") return NextResponse.redirect(new URL("/pending", request.url));
+    if (session && session.status !== "ACTIVE") return NextResponse.redirect(new URL("/pending", request.url));
     // ?relogin=1 lets a user with a cookie but no local Telegram session log in again.
     if (session && !searchParams.has("relogin")) return NextResponse.redirect(new URL("/photos", request.url));
     return NextResponse.next();
   }
 
-  // Signed in with Telegram but not verified yet: only the waiting page.
+  // Signed in but waiting, paused or expired: only the /pending page.
   if (pathname === "/pending") {
     if (!session) return NextResponse.redirect(new URL("/login", request.url));
-    if (session.status !== "PENDING") return NextResponse.redirect(new URL("/photos", request.url));
+    if (session.status === "ACTIVE") return NextResponse.redirect(new URL("/photos", request.url));
     return NextResponse.next();
   }
 
@@ -25,7 +25,7 @@ export async function proxy(request: NextRequest) {
     if (pathname !== "/") url.searchParams.set("next", pathname + search);
     return NextResponse.redirect(url);
   }
-  if (session.status === "PENDING") return NextResponse.redirect(new URL("/pending", request.url));
+  if (session.status !== "ACTIVE") return NextResponse.redirect(new URL("/pending", request.url));
 
   // Photos is home. /gallery was its old address.
   if (pathname === "/" || pathname.startsWith("/gallery")) return NextResponse.redirect(new URL("/photos", request.url));
@@ -33,5 +33,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/", "/login", "/pending", "/files/:path*", "/photos/:path*", "/gallery/:path*", "/updates/:path*", "/collections/:path*", "/albums/:path*", "/documents/:path*", "/screenshots/:path*", "/favourites/:path*", "/people/:path*", "/places/:path*", "/backup/:path*", "/videos/:path*", "/recent/:path*", "/archive/:path*", "/bin/:path*", "/vault/:path*", "/settings/:path*"],
+  matcher: ["/", "/login", "/pending", "/files/:path*", "/photos/:path*", "/gallery/:path*", "/updates/:path*", "/collections/:path*", "/albums/:path*", "/documents/:path*", "/screenshots/:path*", "/favourites/:path*", "/people/:path*", "/places/:path*", "/backup/:path*", "/videos/:path*", "/recent/:path*", "/archive/:path*", "/bin/:path*", "/vault/:path*", "/settings/:path*", "/admin/:path*"],
 };

@@ -2,12 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Loader2 } from "lucide-react";
+import { ChevronDown, Loader2 } from "lucide-react";
+import type { TelegramClient } from "telegram";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api } from "@/lib/api/client";
 import { getClient, saveSession, sessionString } from "@/lib/telegram/client";
+import { countries, dialCode, toInternational } from "@/lib/phone/countries";
 
 type Step = "connecting" | "phone" | "code" | "password" | "busy" | "failed";
 
@@ -15,7 +17,7 @@ const PROMPTS = {
   phone: {
     title: "Sign in with your phone number",
     label: "Phone number",
-    hint: "The number on your Telegram account, with country code, e.g. +8801XXXXXXXXX.",
+    hint: "The number on your Telegram account. Telegram sends the login code to your Telegram app.",
     type: "tel",
     auto: "tel",
     mode: "tel",
@@ -33,7 +35,7 @@ const PROMPTS = {
   password: {
     title: "Two-step verification",
     label: "Telegram password",
-    hint: "Your account has a cloud password. Enter it to finish signing in.",
+    hint: "Your account has a cloud password. It's checked by Telegram directly from this browser and is never sent to Tele-Shelf's server.",
     type: "password",
     auto: "current-password",
     mode: "text",
@@ -42,10 +44,6 @@ const PROMPTS = {
 } as const;
 
 const URL_ERRORS: Record<string, string> = {
-  telegram_cancelled: "Telegram login was cancelled.",
-  telegram_state: "That login link expired. Please try again.",
-  telegram_failed: "Couldn't sign in with Telegram. Please try again.",
-  telegram_unavailable: "Telegram login isn't set up on this server yet. Use your phone number instead.",
   rejected: "Your sign-up request was declined.",
 };
 
@@ -53,16 +51,7 @@ function safeNext(next: string | null) {
   return next && next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\") ? next : "/photos";
 }
 
-/** Telegram's paper-plane mark. */
-function TelegramLogo({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden className={className} fill="currentColor">
-      <path d="M21.94 4.3a1.2 1.2 0 0 0-1.62-1.3L2.8 9.77c-1.2.47-1.19 1.15-.22 1.45l4.5 1.4 1.73 5.3c.21.58.1.81.71.81.47 0 .68-.22.94-.47l2.25-2.19 4.68 3.46c.86.47 1.48.23 1.7-.8l3.07-14.43ZM9.04 13.3l8.8-5.55c.44-.27.84-.12.51.17l-7.53 6.8-.3 3.17-1.48-4.59Z" />
-    </svg>
-  );
-}
-
-export function LoginForm({ telegramLogin }: { telegramLogin: boolean }) {
+export function LoginForm({ defaultCountry }: { defaultCountry: string }) {
   const params = useSearchParams();
   const next = safeNext(params.get("next"));
   // Signed in already, but this browser has no Telegram connection for reaching the files.
@@ -72,6 +61,7 @@ export function LoginForm({ telegramLogin }: { telegramLogin: boolean }) {
   const [step, setStep] = useState<Step>("connecting");
   const [value, setValue] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [country, setCountry] = useState(defaultCountry);
   const resolver = useRef<((v: string) => void) | null>(null);
   const started = useRef(false);
 
@@ -97,15 +87,20 @@ export function LoginForm({ telegramLogin }: { telegramLogin: boolean }) {
         });
         await saveSession(client);
       }
-      setStep("busy");
-      // New accounts without a valid invite come back PENDING and wait for verification.
-      const { user } = await api.verify(sessionString(client), invite);
-      window.location.assign(user.status === "PENDING" ? "/pending" : next);
+      await finish(client);
     } catch (e) {
       setError((e as Error).message);
       setStep("failed");
     }
   }
+
+  async function finish(client: TelegramClient) {
+    setStep("busy");
+    // Waiting, suspended or expired accounts go to the /pending page.
+    const { access } = await api.verify(sessionString(client), invite);
+    window.location.assign(access === "ACTIVE" ? next : "/pending");
+  }
+
 
   useEffect(() => {
     if (started.current) return;
@@ -116,8 +111,16 @@ export function LoginForm({ telegramLogin }: { telegramLogin: boolean }) {
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    const v = value.trim();
+    let v = value.trim();
     if (!v) return;
+    if (step === "phone") {
+      const full = toInternational(country, v);
+      if (!full) {
+        setError("That doesn't look like a phone number. Check the country and the number.");
+        return;
+      }
+      v = full;
+    }
     setError(null);
     resolver.current?.(v);
     resolver.current = null;
@@ -125,13 +128,17 @@ export function LoginForm({ telegramLogin }: { telegramLogin: boolean }) {
   }
 
   const prompt = step in PROMPTS ? PROMPTS[step as keyof typeof PROMPTS] : null;
-  const showTelegramButton = !relogin && (step === "phone" || step === "connecting" || step === "failed");
-  const startUrl = `/api/auth/telegram/start?${new URLSearchParams({ next, ...(invite ? { invite } : {}) })}`;
+  const dial = dialCode(country);
+  const phonePreview = step === "phone" && value.trim() ? toInternational(country, value) : null;
 
   return (
     <div className="w-full max-w-sm">
       <h2 className="text-2xl font-semibold tracking-[-0.01em]">
-        {relogin ? "Connect your Telegram" : step === "phone" || step === "connecting" ? "Sign in or sign up" : prompt?.title ?? "Sign in"}
+        {relogin
+          ? "Connect your Telegram"
+          : step === "phone" || step === "connecting"
+            ? "Sign in with Telegram"
+            : (prompt?.title ?? "Sign in")}
       </h2>
       {relogin && (step === "phone" || step === "connecting") && (
         <p className="mt-2 text-sm text-muted-foreground">
@@ -146,45 +153,63 @@ export function LoginForm({ telegramLogin }: { telegramLogin: boolean }) {
           </p>
         )}
 
-        {showTelegramButton && (
-          <>
-            <a
-              href={startUrl}
-              className="flex h-11 w-full items-center justify-center gap-2.5 rounded-lg bg-[#2AABEE] px-4 text-[0.95rem] font-medium text-white transition-colors hover:bg-[#229ED9] focus-visible:ring-3 focus-visible:ring-[#2AABEE]/40 focus-visible:outline-none"
-            >
-              <TelegramLogo className="size-5" />
-              Continue with Telegram
-            </a>
-            {!telegramLogin && process.env.NODE_ENV !== "production" && (
-              <p className="text-xs text-muted-foreground">
-                Dev note: set TELEGRAM_CLIENT_ID and TELEGRAM_CLIENT_SECRET in .env and restart the server to enable this button.
-              </p>
-            )}
-            <div className="flex items-center gap-3 text-xs text-muted-foreground">
-              <span className="h-px flex-1 bg-border" />
-              or use your phone number
-              <span className="h-px flex-1 bg-border" />
-            </div>
-          </>
-        )}
 
         {prompt && (
           <form onSubmit={submit} className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor="v">{prompt.label}</Label>
-              <Input
-                id="v"
-                type={prompt.type}
-                inputMode={prompt.mode}
-                autoComplete={prompt.auto}
-                value={value}
-                onChange={(e) => setValue(e.target.value)}
-                aria-describedby="v-hint"
-                aria-invalid={!!error || undefined}
-                autoFocus={!showTelegramButton}
-              />
+              <div className="flex gap-2">
+                {step === "phone" && (
+                  // Native select for the list (accessible, searchable by typing), shown as a compact "+880".
+                  <div className="relative shrink-0">
+                    <span
+                      aria-hidden
+                      className="flex h-full min-h-9 items-center gap-1 rounded-lg border border-input px-3 text-sm font-medium tabular-nums"
+                    >
+                      {country} +{dial}
+                      <ChevronDown className="size-3.5 text-muted-foreground" />
+                    </span>
+                    <select
+                      aria-label="Country"
+                      value={country}
+                      onChange={(e) => setCountry(e.target.value)}
+                      className="absolute inset-0 cursor-pointer opacity-0"
+                    >
+                      {countries().map((c) => (
+                        <option key={c.code} value={c.code}>
+                          {c.name} (+{c.dial})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                <Input
+                  id="v"
+                  type={prompt.type}
+                  inputMode={prompt.mode}
+                  autoComplete={step === "phone" ? "tel-national" : prompt.auto}
+                  placeholder={step === "phone" ? "Phone number" : undefined}
+                  value={value}
+                  onChange={(e) => setValue(e.target.value)}
+                  aria-describedby="v-hint"
+                  aria-invalid={!!error || undefined}
+                  autoFocus
+                />
+              </div>
               <p id="v-hint" className="text-sm text-muted-foreground">
-                {prompt.hint}
+                {step === "phone" && phonePreview ? (
+                  <>
+                    Code goes to <span className="font-medium text-foreground tabular-nums">{phonePreview}</span>
+                  </>
+                ) : step === "code" ? (
+                  <>
+                    {prompt.hint} Only enter it on a page you opened yourself at{" "}
+                    <span className="font-medium text-foreground">{window.location.host}</span>, never in a chat or for someone
+                    who asks for it.
+                  </>
+                ) : (
+                  prompt.hint
+                )}
               </p>
             </div>
             {error && (
@@ -192,7 +217,7 @@ export function LoginForm({ telegramLogin }: { telegramLogin: boolean }) {
                 {error}
               </p>
             )}
-            <Button type="submit" size="lg" variant={showTelegramButton ? "outline" : "default"} className="w-full" disabled={!value.trim()}>
+            <Button type="submit" size="lg" className="w-full" disabled={!value.trim()}>
               {prompt.action}
             </Button>
           </form>

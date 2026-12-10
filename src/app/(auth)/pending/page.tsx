@@ -1,7 +1,7 @@
 import { Wordmark } from "@/components/common/wordmark";
 import { PendingView } from "@/components/auth/pending-view";
 
-export const metadata = { title: "Waiting for verification · Tele-Shelf" };
+export const metadata = { title: "Account access · Tele-Shelf" };
 
 export default function PendingPage() {
   return (
