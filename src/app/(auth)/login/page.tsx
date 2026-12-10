@@ -2,11 +2,12 @@ import { Suspense } from "react";
 import { Cloud, LockKeyhole, UserCheck } from "lucide-react";
 import { LoginForm } from "@/components/auth/login-form";
 import { Wordmark } from "@/components/common/wordmark";
+import { telegramLoginConfigured } from "@/lib/auth/telegram-oidc";
 
 const FACTS = [
   { icon: Cloud, text: "Files live in a private channel on your own Telegram account." },
   { icon: LockKeyhole, text: "The Locked Folder encrypts documents on your device. Only you hold the key." },
-  { icon: UserCheck, text: "Invite-only. Sign in with your phone number, no new password." },
+  { icon: UserCheck, text: "Invite-only. Sign in with Telegram, no new password." },
 ];
 
 export default function LoginPage() {
@@ -31,7 +32,7 @@ export default function LoginPage() {
       </section>
       <section className="flex items-start justify-center px-6 pb-12 md:items-center md:p-14">
         <Suspense>
-          <LoginForm />
+          <LoginForm telegramLogin={telegramLoginConfigured()} />
         </Suspense>
       </section>
     </main>

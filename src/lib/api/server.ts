@@ -27,9 +27,17 @@ export class HttpError extends Error {
   }
 }
 
-export async function requireSession(): Promise<SessionClaims> {
+/** Any signed-in user, including one still waiting for verification. */
+export async function requireAnySession(): Promise<SessionClaims> {
   const s = await getSession();
   if (!s) throw new HttpError(401, "unauthorized");
+  return s;
+}
+
+/** A signed-in, verified user. Pending accounts can't use the app. */
+export async function requireSession(): Promise<SessionClaims> {
+  const s = await requireAnySession();
+  if (s.status === "PENDING") throw new HttpError(403, "pending_verification", "Your account is waiting for verification.");
   return s;
 }
 

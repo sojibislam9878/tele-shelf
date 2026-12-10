@@ -6,6 +6,7 @@ export type UserDTO = {
   firstName: string | null;
   username: string | null;
   role: "ADMIN" | "USER";
+  status: "PENDING" | "ACTIVE";
   storageChannel: string | null;
   storageHash: string | null;
 };
@@ -48,6 +49,14 @@ export type FolderContents = {
   breadcrumbs: { id: string; name: string }[];
   folders: FolderDTO[];
   files: FileDTO[];
+};
+
+export type PendingUserDTO = {
+  id: string;
+  telegramId: string;
+  firstName: string | null;
+  username: string | null;
+  createdAt: string;
 };
 
 export type InviteDTO = {

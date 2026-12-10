@@ -8,6 +8,7 @@ import type {
   FolderContents,
   FolderDTO,
   InviteDTO,
+  PendingUserDTO,
   ListFilter,
   PersonDTO,
   PlaceDTO,
@@ -47,6 +48,9 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
 export const api = {
   verify: (session: string, inviteCode?: string) =>
     request<{ user: UserDTO }>("POST", "/api/auth/verify", { session, inviteCode }),
+  authStatus: () =>
+    request<{ status: "PENDING" | "ACTIVE"; firstName: string | null; username: string | null }>("GET", "/api/auth/status"),
+  activate: (code: string) => request<{ status: "PENDING" | "ACTIVE" }>("POST", "/api/auth/activate", { code }),
   logout: () => request<{ ok: true }>("POST", "/api/auth/logout"),
   me: () => request<{ user: UserDTO }>("GET", "/api/auth/me"),
   setStorageChannel: (storageChannel: string, storageHash: string) =>
@@ -155,6 +159,12 @@ export const api = {
   deleteFile: (id: string) => request<{ messageIds: number[] }>("DELETE", `/api/files/${id}`),
 
   invites: () => request<{ invites: InviteDTO[] }>("GET", "/api/admin/invites"),
-  createInvite: (note?: string, expiresInDays?: number) =>
-    request<{ invite: InviteDTO }>("POST", "/api/admin/invites", { note, expiresInDays }),
+  createInvite: (note?: string, expiresAt?: string | null) =>
+    request<{ invite: InviteDTO }>("POST", "/api/admin/invites", { note, expiresAt }),
+  updateInvite: (id: string, data: { note?: string | null; expiresAt?: string | null; regenerate?: boolean }) =>
+    request<{ invite: InviteDTO }>("PATCH", `/api/admin/invites/${id}`, data),
+  deleteInvite: (id: string) => request<{ ok: true }>("DELETE", `/api/admin/invites/${id}`),
+  pendingUsers: () => request<{ users: PendingUserDTO[] }>("GET", "/api/admin/users"),
+  approveUser: (id: string) => request<{ ok: true }>("PATCH", `/api/admin/users/${id}`, { status: "ACTIVE" }),
+  rejectUser: (id: string) => request<{ ok: true }>("DELETE", `/api/admin/users/${id}`),
 };

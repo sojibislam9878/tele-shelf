@@ -8,6 +8,8 @@ export type SessionClaims = {
   sub: string; // User.id
   tg: string; // Telegram user id (string: BigInt-safe)
   role: "ADMIN" | "USER";
+  /** PENDING until an invite is verified or an admin approves. Missing in older tokens = ACTIVE. */
+  status: "PENDING" | "ACTIVE";
 };
 
 function secret() {
@@ -17,7 +19,7 @@ function secret() {
 }
 
 export async function signSession(claims: SessionClaims): Promise<string> {
-  return new SignJWT({ tg: claims.tg, role: claims.role })
+  return new SignJWT({ tg: claims.tg, role: claims.role, ...(claims.status === "PENDING" ? { st: "PENDING" } : {}) })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(claims.sub)
     .setIssuedAt()
@@ -30,7 +32,12 @@ export async function verifySession(token: string | undefined): Promise<SessionC
   try {
     const { payload } = await jwtVerify(token, secret(), { algorithms: ["HS256"] });
     if (!payload.sub || typeof payload.tg !== "string") return null;
-    return { sub: payload.sub, tg: payload.tg, role: payload.role === "ADMIN" ? "ADMIN" : "USER" };
+    return {
+      sub: payload.sub,
+      tg: payload.tg,
+      role: payload.role === "ADMIN" ? "ADMIN" : "USER",
+      status: payload.st === "PENDING" ? "PENDING" : "ACTIVE",
+    };
   } catch {
     return null;
   }
