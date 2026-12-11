@@ -31,6 +31,10 @@ jobs:
           distribution: temurin
           java-version: 21
 
+      # Keeps Gradle's downloads between builds, so we rarely hit Maven Central
+      # (which answers 429 Too Many Requests to busy shared runners).
+      - uses: gradle/actions/setup-gradle@v4
+
       - name: Install Capacitor
         run: npm install --no-audit --no-fund
 
@@ -50,7 +54,13 @@ jobs:
         working-directory: android-shell/android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          # Retry when a download is refused (429); a code error fails all three the same way.
+          for attempt in 1 2 3; do
+            ./gradlew assembleDebug --no-daemon && break
+            if [ "$attempt" = 3 ]; then exit 1; fi
+            echo "Build attempt $attempt failed; retrying in $((attempt * 60))s"
+            sleep $((attempt * 60))
+          done
           cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/Tele-Shelf.apk"
 
       - uses: actions/upload-artifact@v4
