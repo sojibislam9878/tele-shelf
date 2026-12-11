@@ -23,6 +23,7 @@ import { canAdmin } from "@/components/admin/admin-frame";
 import { setPlaceScanContext } from "@/lib/media/place-scan";
 import { setFaceScanContext } from "@/lib/media/face-scan";
 import { startAutoBackup } from "@/lib/backup/backup";
+import { startPhoneBackup } from "@/lib/backup/phone-backup";
 import { purgeExpired } from "@/lib/files/bin";
 
 // Module-level so the setup runs once per page load, even when React runs
@@ -85,6 +86,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         });
         setBoot({ status: "ready", session: { user, peer } });
         void startAutoBackup();
+        void startPhoneBackup();
         void purgeExpired(peer);
       } catch (e) {
         if (e instanceof ApiError && e.status === 401) {

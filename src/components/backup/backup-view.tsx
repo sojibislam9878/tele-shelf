@@ -23,6 +23,10 @@ import {
   useBackup,
   type BackupSource,
 } from "@/lib/backup/backup";
+import { phonePlatform } from "@/lib/backup/phone-backup";
+import { PhoneBackupSection } from "./phone-backup-section";
+
+const APK_URL = "https://github.com/sojibislam9878/tele-shelf/releases/download/android-latest/Tele-Shelf.apk";
 
 function ago(ts: number | null) {
   if (!ts) return "not yet";
@@ -35,10 +39,12 @@ function ago(ts: number | null) {
 export function BackupView() {
   const { sources, status, loaded } = useBackup();
   const [supported, setSupported] = useState<boolean | null>(null);
+  const [platform, setPlatform] = useState<ReturnType<typeof phonePlatform>>("web");
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- feature detection needs the browser
     setSupported(backupSupported());
+    setPlatform(phonePlatform());
   }, []);
 
   async function add() {
@@ -48,6 +54,17 @@ export function BackupView() {
     } catch (e) {
       toast.error("Couldn't add the folder", { description: (e as Error).message });
     }
+  }
+
+  if (platform === "app") {
+    return (
+      <div>
+        <PageHeader title="Backup" />
+        <div className="max-w-3xl px-4 pb-10 md:px-8">
+          <PhoneBackupSection />
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -113,8 +130,24 @@ export function BackupView() {
         <div className="flex gap-3 rounded-2xl bg-accent/60 p-5 text-sm">
           <Smartphone className="size-5 shrink-0 text-primary" />
           <p className="text-accent-foreground">
-            <span className="font-semibold">Phone camera backup</span> needs the Tele-Shelf Android app, which can run in the
-            background and see your camera and other folders. A website can&apos;t do that on a phone.
+            {platform === "old-app" ? (
+              <>
+                <span className="font-semibold">Update the app to back up this phone.</span> This version of the Tele-Shelf app was
+                built before phone backup.{" "}
+                <a href={APK_URL} className="font-medium text-primary transition-colors hover:text-primary/80">
+                  Download the latest app
+                </a>{" "}
+                and install it over this one.
+              </>
+            ) : (
+              <>
+                <span className="font-semibold">Phone camera backup</span> needs the{" "}
+                <a href={APK_URL} className="font-medium text-primary transition-colors hover:text-primary/80">
+                  Tele-Shelf Android app
+                </a>
+                . A website can&apos;t see your phone&apos;s photo folders.
+              </>
+            )}
           </p>
         </div>
       </div>

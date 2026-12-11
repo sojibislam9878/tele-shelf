@@ -37,6 +37,9 @@ jobs:
       - name: Create the Android project
         run: npx cap add android
 
+      - name: Add our Android code (phone backup plugin, permissions)
+        run: node scripts/patch-android.mjs
+
       - name: App icon and splash
         run: npx capacitor-assets generate --android --iconBackgroundColor '#2c58d8' --splashBackgroundColor '#2c58d8'
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -85,6 +85,8 @@ function useViewPreference(): [View, (v: View) => void] {
   ];
 }
 
+const noSubscribe = () => () => {};
+
 export function FileBrowser({ space = "files", extraActions }: { space?: Space; extraActions?: React.ReactNode }) {
   const folderId = useSearchParams().get("f");
   const vault = space === "vault";
@@ -97,6 +99,8 @@ export function FileBrowser({ space = "files", extraActions }: { space?: Space; 
   const addUploads = useUploads((s) => s.add);
   const fileInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
+  // Phone browsers (and the Android app) have no "pick a folder" picker.
+  const canPickFolders = useSyncExternalStore(noSubscribe, () => !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent), () => true);
   const [view, setView] = useViewPreference();
   const [dragging, setDragging] = useState(false);
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
@@ -306,9 +310,11 @@ export function FileBrowser({ space = "files", extraActions }: { space?: Space; 
                 <DropdownMenuItem onClick={() => fileInput.current?.click()}>
                   <FileUp /> Upload files
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => folderInput.current?.click()}>
-                  <FolderUp /> Upload a folder
-                </DropdownMenuItem>
+                {canPickFolders && (
+                  <DropdownMenuItem onClick={() => folderInput.current?.click()}>
+                    <FolderUp /> Upload a folder
+                  </DropdownMenuItem>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           </>
@@ -379,9 +385,11 @@ export function FileBrowser({ space = "files", extraActions }: { space?: Space; 
               <Button onClick={() => fileInput.current?.click()}>
                 <FileUp /> Upload files
               </Button>
-              <Button variant="outline" onClick={() => folderInput.current?.click()}>
-                <FolderUp /> Upload a folder
-              </Button>
+              {canPickFolders && (
+                <Button variant="outline" onClick={() => folderInput.current?.click()}>
+                  <FolderUp /> Upload a folder
+                </Button>
+              )}
             </div>
           </div>
         )}
