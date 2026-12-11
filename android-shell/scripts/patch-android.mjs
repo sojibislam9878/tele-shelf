@@ -28,3 +28,33 @@ if (missing.length) {
   writeFileSync(manifest, xml);
 }
 console.log(`manifest: added ${missing.length} permission(s)`);
+
+// Sign every build with our fixed key (TS_KEYSTORE), so a new APK installs as an update
+// over the old one. Without it Gradle signs with a random debug key per build machine.
+const gradle = join(root, "android/app/build.gradle");
+if (!existsSync(gradle)) throw new Error("android/app/build.gradle not found (Kotlin DSL?). Update the signing patch.");
+const MARK = "// tele-shelf: fixed signing key";
+let groovy = readFileSync(gradle, "utf8");
+if (!groovy.includes(MARK)) {
+  groovy += `
+${MARK} (added by scripts/patch-android.mjs)
+if (System.getenv("TS_KEYSTORE")) {
+    android {
+        signingConfigs {
+            teleshelf {
+                storeFile file(System.getenv("TS_KEYSTORE"))
+                storePassword System.getenv("TS_KEYSTORE_PASSWORD")
+                keyAlias "teleshelf"
+                keyPassword System.getenv("TS_KEYSTORE_PASSWORD")
+                storeType "pkcs12"
+            }
+        }
+        buildTypes {
+            debug { signingConfig signingConfigs.teleshelf }
+        }
+    }
+}
+`;
+  writeFileSync(gradle, groovy);
+}
+console.log("gradle: fixed signing key wired in");

@@ -50,6 +50,20 @@ jobs:
       - name: Sync
         run: npx cap sync android
 
+      # Fixed signing key, so each new APK installs as an update (not a fresh install).
+      # Its password isn't secret on its own; the key file is, and lives only in the secret.
+      - name: Signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::error::Missing secret ANDROID_KEYSTORE_BASE64. Without it the APK can't install over the previous one."
+            exit 1
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/teleshelf.p12"
+          echo "TS_KEYSTORE=$RUNNER_TEMP/teleshelf.p12" >> "$GITHUB_ENV"
+          echo "TS_KEYSTORE_PASSWORD=teleshelf-apk" >> "$GITHUB_ENV"
+
       - name: Build APK
         working-directory: android-shell/android
         run: |
