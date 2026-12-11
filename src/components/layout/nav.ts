@@ -40,6 +40,6 @@ export const MOBILE_NAV: (NavItem & { matches?: string[] })[] = [
     icon: Heart,
     matches: ["/updates", ...COLLECTIONS_NAV.map((n) => n.href)],
   },
-  ...STORAGE_NAV.filter((n) => n.href !== "/backup"),
+  ...STORAGE_NAV, // Files, Backup (phone backup in the Android app)
   SETTINGS_NAV,
 ];
