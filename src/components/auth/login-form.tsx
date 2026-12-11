@@ -24,9 +24,9 @@ const PROMPTS = {
     action: "Send code",
   },
   code: {
-    title: "Enter the login code",
-    label: "Login code",
-    hint: "Telegram sent it to your Telegram app, not by SMS.",
+    title: "Enter the Telegram login code",
+    label: "Telegram login code",
+    hint: "The 5-digit code Telegram just sent to your Telegram app (not by SMS). This is not your invite code.",
     type: "text",
     auto: "one-time-code",
     mode: "numeric",
@@ -42,6 +42,17 @@ const PROMPTS = {
     action: "Sign in",
   },
 } as const;
+
+/** Telegram's raw error codes, in words. */
+function friendlyError(message: string) {
+  if (/PHONE_CODE_INVALID/.test(message))
+    return "That login code is wrong. Use the code Telegram sent to your Telegram app, not an invite code.";
+  if (/PHONE_CODE_EXPIRED/.test(message)) return "That login code expired. Reload the page to get a new one.";
+  if (/PHONE_NUMBER_INVALID/.test(message)) return "Telegram doesn't recognise that number. Check the country and the number.";
+  if (/PASSWORD_HASH_INVALID/.test(message)) return "Wrong Telegram password. Try again.";
+  if (/FLOOD_WAIT/.test(message)) return "Too many attempts. Telegram asks you to wait a while before trying again.";
+  return message;
+}
 
 const URL_ERRORS: Record<string, string> = {
   rejected: "Your sign-up request was declined.",
@@ -83,13 +94,13 @@ export function LoginForm({ defaultCountry }: { defaultCountry: string }) {
           phoneNumber: () => ask("phone"),
           phoneCode: () => ask("code"),
           password: () => ask("password"),
-          onError: (e) => setError(e.message), // GramJS re-asks the same step after an error
+          onError: (e) => setError(friendlyError(e.message)), // GramJS re-asks the same step after an error
         });
         await saveSession(client);
       }
       await finish(client);
     } catch (e) {
-      setError((e as Error).message);
+      setError(friendlyError((e as Error).message));
       setStep("failed");
     }
   }
@@ -153,6 +164,13 @@ export function LoginForm({ defaultCountry }: { defaultCountry: string }) {
           </p>
         )}
 
+
+        {invite && !relogin && step !== "failed" && (
+          <p className="rounded-lg bg-accent px-3 py-2 text-sm text-accent-foreground">
+            You&rsquo;re invited. Your invite is applied automatically when you sign in, so you don&rsquo;t need to type it
+            anywhere.
+          </p>
+        )}
 
         {prompt && (
           <form onSubmit={submit} className="space-y-4">
@@ -243,7 +261,7 @@ export function LoginForm({ defaultCountry }: { defaultCountry: string }) {
           </>
         )}
 
-        {!relogin && (
+        {!relogin && !invite && (
           <p className="pt-2 text-center text-xs text-muted-foreground">
             New here? Signing in creates your account. Tele-Shelf is invite-only, so you&rsquo;ll be asked for your invite code
             before you can use it.

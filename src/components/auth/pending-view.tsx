@@ -17,11 +17,11 @@ function hardNavigate(path: string) {
 }
 
 /** Shown to anyone signed in who can't use the app right now: waiting, suspended or expired. */
-export function PendingView() {
+export function PendingView({ invite = "" }: { invite?: string }) {
   const [name, setName] = useState<string | null>(null);
   const [access, setAccess] = useState<Access>("PENDING");
   const [until, setUntil] = useState<string | null>(null);
-  const [code, setCode] = useState("");
+  const [code, setCode] = useState(invite);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 

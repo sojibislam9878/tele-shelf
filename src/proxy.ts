@@ -7,7 +7,13 @@ export async function proxy(request: NextRequest) {
   const session = await verifySession(request.cookies.get(SESSION_COOKIE)?.value);
 
   if (pathname === "/login") {
-    if (session && session.status !== "ACTIVE") return NextResponse.redirect(new URL("/pending", request.url));
+    if (session && session.status !== "ACTIVE") {
+      // Keep an invite link working for someone already on the waiting screen.
+      const url = new URL("/pending", request.url);
+      const invite = searchParams.get("invite");
+      if (invite) url.searchParams.set("invite", invite);
+      return NextResponse.redirect(url);
+    }
     // ?relogin=1 lets a user with a cookie but no local Telegram session log in again.
     if (session && !searchParams.has("relogin")) return NextResponse.redirect(new URL("/photos", request.url));
     return NextResponse.next();
