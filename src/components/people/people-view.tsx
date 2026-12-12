@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, Combine, Eye, EyeOff, Loader2, MoreVertical, Pencil, UsersRound } from "lucide-react";
+import { Check, ChevronLeft, Combine, Eye, EyeOff, ImageIcon, Loader2, MoreVertical, Pencil, RefreshCw, ScanFace, UsersRound } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -14,7 +14,8 @@ import { PageHeader } from "@/components/common/page-header";
 import { nameDialog } from "@/components/common/dialogs";
 import { MediaTimeline } from "@/components/media/media-timeline";
 import { plural } from "@/components/files/bulk-actions";
-import { faceScan, resetFaceClusters } from "@/lib/media/face-scan";
+import { faceScan, regroupFaces, resetFaceClusters } from "@/lib/media/face-scan";
+import { confirmDialog } from "@/components/common/dialogs";
 import type { PersonDTO } from "@/types";
 import { FaceAvatar } from "./face-avatar";
 
@@ -41,6 +42,40 @@ function PeopleList() {
   const { data, isLoading, error } = useQuery({ queryKey: ["people", showHidden], queryFn: () => api.people(showHidden) });
   const scan = faceScan.useScan();
   const [showAll, setShowAll] = useState(false);
+  const [fixing, setFixing] = useState(false);
+  const queryClient = useQueryClient();
+
+  // Joins people that were split and drops one-off faces, keeping named and hidden people.
+  async function fixDuplicates() {
+    setFixing(true);
+    try {
+      const { moved, removed } = await regroupFaces();
+      await queryClient.invalidateQueries({ queryKey: ["people"] });
+      toast.success(moved ? "People regrouped" : "Nothing to fix", {
+        description: moved ? `${plural(moved, "face")} moved, ${plural(removed, "duplicate profile")} removed.` : "Every face is already with the right person.",
+      });
+    } catch (e) {
+      toast.error("Couldn't regroup", { description: (e as Error).message });
+    } finally {
+      setFixing(false);
+    }
+  }
+
+  async function scanAgain() {
+    const ok = await confirmDialog({
+      title: "Scan all photos again?",
+      description: "Faces are found again with the latest detection, then grouped. Names and hidden people are kept. It runs on this device and can take a while.",
+      action: "Scan again",
+    });
+    if (!ok) return;
+    try {
+      await api.rescanFaces();
+      resetFaceClusters();
+      void faceScan.start();
+    } catch (e) {
+      toast.error("Couldn't start the scan", { description: (e as Error).message });
+    }
+  }
 
   useEffect(() => {
     void faceScan.start();
@@ -66,9 +101,24 @@ function PeopleList() {
         }
         actions={
           !showHidden && (
-            <Button variant="ghost" nativeButton={false} render={<Link href="/people?hidden=1" />}>
-              <EyeOff /> <span className="hidden sm:inline">Hidden</span>
-            </Button>
+            <>
+              <Button variant="ghost" nativeButton={false} render={<Link href="/people?hidden=1" />}>
+                <EyeOff /> <span className="hidden sm:inline">Hidden</span>
+              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger render={<Button size="icon" variant="ghost" aria-label="Face grouping options" disabled={fixing || scan.running} />}>
+                  {fixing ? <Loader2 className="animate-spin" /> : <MoreVertical />}
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="min-w-56">
+                  <DropdownMenuItem onClick={() => void fixDuplicates()}>
+                    <RefreshCw /> Fix duplicate people
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => void scanAgain()}>
+                    <ScanFace /> Scan all photos again
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </>
           )
         }
       />
@@ -96,7 +146,7 @@ function PeopleList() {
               <p className="max-w-sm text-sm text-muted-foreground">
                 {showHidden
                   ? "People you hide from the People page are listed here."
-                  : "Faces are found and grouped on your device, using the photo thumbnails. Nothing is sent to a face service."}
+                  : "Faces are found and grouped on your device. Nothing is sent to a face service."}
               </p>
             </div>
           </div>
@@ -131,6 +181,7 @@ function PersonDetail({ id }: { id: string }) {
   const { data, error } = useQuery({ queryKey: ["people", "one", id], queryFn: () => api.person(id) });
   const filter = useMemo(() => ({ person: id, kind: "all" as const }), [id]);
   const [merging, setMerging] = useState(false);
+  const [choosingCover, setChoosingCover] = useState(false);
   const person = data?.person;
 
   const refresh = () =>
@@ -182,6 +233,9 @@ function PersonDetail({ id }: { id: string }) {
               <DropdownMenuItem onClick={rename}>
                 <Pencil /> {person?.name ? "Rename" : "Add a name"}
               </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setChoosingCover(true)}>
+                <ImageIcon /> Choose cover photo
+              </DropdownMenuItem>
               <DropdownMenuItem onClick={() => setMerging(true)}>
                 <Combine /> Same person as…
               </DropdownMenuItem>
@@ -193,6 +247,7 @@ function PersonDetail({ id }: { id: string }) {
         }
         empty={{ icon: <UsersRound />, title: "No photos", body: "The photos of this person were deleted." }}
       />
+      {choosingCover && <CoverDialog personId={id} onClose={() => setChoosingCover(false)} onChosen={refresh} />}
       {merging && (
         <MergeDialog
           sourceId={id}
@@ -205,6 +260,67 @@ function PersonDetail({ id }: { id: string }) {
         />
       )}
     </>
+  );
+}
+
+/** Pick which photo's face shows for this person on People. */
+function CoverDialog({ personId, onClose, onChosen }: { personId: string; onClose: () => void; onChosen: () => Promise<unknown> }) {
+  const { data, isLoading, error } = useQuery({ queryKey: ["people", "faces", personId], queryFn: () => api.personFaces(personId) });
+  const [saving, setSaving] = useState<string | null>(null);
+
+  async function choose(fileId: string | null) {
+    setSaving(fileId ?? "auto");
+    try {
+      await api.updatePerson(personId, { coverFileId: fileId });
+      await onChosen();
+      toast.success(fileId ? "Cover photo changed" : "Cover photo is automatic again");
+      onClose();
+    } catch (e) {
+      toast.error("Couldn't change the cover", { description: (e as Error).message });
+      setSaving(null);
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="flex max-h-[85vh] flex-col sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Choose cover photo</DialogTitle>
+        </DialogHeader>
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {isLoading && <Loader2 className="mx-auto size-5 animate-spin text-muted-foreground" />}
+          {error && <p className="text-sm text-destructive">{(error as Error).message}</p>}
+          <div className="grid grid-cols-3 gap-3 sm:grid-cols-4">
+            {data?.faces.map((f) => {
+              const current = data.coverFileId === f.file.id;
+              return (
+                <button
+                  key={f.file.id}
+                  type="button"
+                  disabled={!!saving}
+                  onClick={() => void choose(f.file.id)}
+                  aria-pressed={current}
+                  aria-label={current ? "Current cover photo" : "Use this photo as the cover"}
+                  className="relative rounded-xl p-1.5 hover:bg-muted disabled:opacity-60 aria-pressed:bg-accent"
+                >
+                  <FaceAvatar file={f.file} box={f.box} className="w-full" />
+                  {(current || saving === f.file.id) && (
+                    <span className="absolute top-1 right-1 grid size-6 place-items-center rounded-full bg-primary text-primary-foreground">
+                      {saving === f.file.id ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        {data?.coverFileId && (
+          <Button variant="outline" disabled={!!saving} onClick={() => void choose(null)}>
+            Use the clearest photo automatically
+          </Button>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }
 

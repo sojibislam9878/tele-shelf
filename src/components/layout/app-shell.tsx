@@ -24,6 +24,7 @@ import { setPlaceScanContext } from "@/lib/media/place-scan";
 import { setFaceScanContext } from "@/lib/media/face-scan";
 import { startAutoBackup } from "@/lib/backup/backup";
 import { startPhoneBackup } from "@/lib/backup/phone-backup";
+import { useTabSwipe } from "./use-tab-swipe";
 import { purgeExpired } from "@/lib/files/bin";
 
 // Module-level so the setup runs once per page load, even when React runs
@@ -55,6 +56,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [boot, setBoot] = useState<BootState>({ status: "loading", message: "Loading your account…" });
+  const swipe = useTabSwipe(MOBILE_NAV);
 
   useEffect(() => {
     let cancelled = false;
@@ -68,7 +70,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           void queryClient.invalidateQueries({ queryKey: ["places"] });
           void queryClient.invalidateQueries({ queryKey: ["collections"] });
         });
-        setFaceScanContext(() => {
+        setFaceScanContext(peer, () => {
           void queryClient.invalidateQueries({ queryKey: ["people"] });
           void queryClient.invalidateQueries({ queryKey: ["collections"] });
         });
@@ -168,7 +170,12 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </aside>
 
-        <main id="content" className="min-w-0 flex-1 pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0">
+        <main
+          id="content"
+          className={cn("min-w-0 flex-1 pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0", swipe.slideClass)}
+          onTouchStart={swipe.onTouchStart}
+          onTouchEnd={swipe.onTouchEnd}
+        >
           {children}
         </main>
 

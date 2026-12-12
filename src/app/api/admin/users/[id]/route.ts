@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db/prisma";
 import { forgetAccess, isOwner } from "@/lib/auth/access";
 import { actorById, logActivity } from "@/lib/activity";
 import { handle, HttpError, json, parseBody, requireAdmin } from "@/lib/api/server";
+import { userReport } from "@/lib/admin/user-report";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -18,6 +19,18 @@ async function target(id: string, actor: { sub: string; owner: boolean }) {
   if (user.role === "ADMIN" && !actor.owner) throw new HttpError(403, "owner_only", "Only an owner can change another admin.");
   return user;
 }
+
+// GET /api/admin/users/:id: everything about one account (counts, sizes, dates; never file names).
+// Admins see everyone except owners; owners see everyone.
+export const GET = handle(async (_req: Request, { params }: Ctx) => {
+  const me = await requireAdmin();
+  const report = await userReport((await params).id, me.sub);
+  if (!report) throw new HttpError(404, "not_found", "User not found.");
+  if (report.user.isOwner && !me.owner && !report.user.isMe) {
+    throw new HttpError(403, "owner_only", "Only an owner can see an owner's details.");
+  }
+  return json({ ...report, viewerIsOwner: me.owner });
+});
 
 const Patch = z
   .object({

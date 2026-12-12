@@ -103,7 +103,8 @@ export type AlbumDTO = { id: string; name: string; count: number; cover: FileDTO
 
 export type PlaceDTO = { country: string; city: string | null; count: number; cover: FileDTO | null };
 
-export type FaceBox = { x: number; y: number; w: number; h: number };
+/** Fractions of the thumbnail. `good`: clear enough to start a new person (see lib/media/faces.ts). */
+export type FaceBox = { x: number; y: number; w: number; h: number; good?: boolean };
 
 export type PersonDTO = { id: string; name: string | null; count: number; cover: { box: FaceBox; file: FileDTO } };
 
@@ -141,4 +142,67 @@ export type AdminStatsDTO = {
   uploadsThisWeek: number;
   days: { day: string; uploads: number; uploadedBytes: string; storageBytes: string; signups: number }[];
   invites: { total: number; used: number; open: number; expired: number };
+};
+
+type CountBytes = { count: number; bytes: string };
+
+/** GET /api/admin/users/:id: one account in detail (counts, sizes, dates; never file names). */
+export type AdminUserDetailDTO = {
+  user: {
+    id: string;
+    telegramId: string;
+    firstName: string | null;
+    username: string | null;
+    role: "ADMIN" | "USER";
+    status: "PENDING" | "ACTIVE" | "SUSPENDED";
+    access: Access;
+    accessUntil: string | null;
+    lastActiveAt: string | null;
+    online: boolean;
+    createdAt: string;
+    updatedAt: string;
+    isOwner: boolean;
+    isMe: boolean;
+    storageReady: boolean;
+    vaultSetUp: boolean;
+    invite: { code: string; note: string | null; createdAt: string; expiresAt: string | null } | null;
+  };
+  storage: {
+    count: number;
+    bytes: string;
+    kinds: { photos: CountBytes; videos: CountBytes; audio: CountBytes; documents: CountBytes };
+    vault: CountBytes;
+    bin: CountBytes;
+    archived: number;
+    starred: number;
+    largestBytes: string;
+    averageBytes: number;
+    telegramMessages: number;
+    splitFiles: number;
+    types: { mime: string; count: number; bytes: string }[];
+  };
+  timeline: {
+    firstUpload: string | null;
+    lastUpload: string | null;
+    oldestPhoto: string | null;
+    newestPhoto: string | null;
+    activeDays: number;
+    days: { day: string; uploads: number; uploadedBytes: string; storageBytes: string }[];
+  };
+  library: {
+    folders: number;
+    vaultFolders: number;
+    albums: number;
+    albumItems: number;
+    people: number;
+    namedPeople: number;
+    hiddenPeople: number;
+    faces: number;
+    withLocation: number;
+    countries: { country: string; count: number }[];
+    cities: number;
+  };
+  processing: { images: number; metaScanned: number; facesScanned: number; thumbnails: number };
+  activity: ActivityDTO[];
+  viewerIsOwner: boolean;
 };

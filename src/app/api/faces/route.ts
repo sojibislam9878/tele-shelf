@@ -2,20 +2,25 @@ import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
 import { handle, HttpError, json, parseBody, requireSession } from "@/lib/api/server";
 
-// GET /api/faces: every face's embedding and person, for grouping new faces in the browser.
+// GET /api/faces: every face's embedding, photo, quality and person, plus which people the user
+// named or hid (those are never merged), for grouping faces in the browser.
 export const GET = handle(async () => {
   const s = await requireSession();
-  const faces = await prisma.face.findMany({
-    where: { userId: s.sub },
-    select: { id: true, personId: true, descriptor: true },
-  });
+  const [faces, people] = await Promise.all([
+    prisma.face.findMany({
+      where: { userId: s.sub },
+      select: { id: true, fileId: true, personId: true, descriptor: true, box: true, score: true },
+    }),
+    prisma.person.findMany({ where: { userId: s.sub }, select: { id: true, name: true, hidden: true } }),
+  ]);
   return json({
-    faces: faces.map((f) => ({ id: f.id, personId: f.personId, descriptor: Buffer.from(f.descriptor).toString("base64") })),
+    faces: faces.map((f) => ({ ...f, descriptor: Buffer.from(f.descriptor).toString("base64") })),
+    people: people.map((p) => ({ id: p.id, anchored: !!p.name || p.hidden })),
   });
 });
 
 const Face = z.object({
-  box: z.object({ x: z.number(), y: z.number(), w: z.number(), h: z.number() }),
+  box: z.object({ x: z.number(), y: z.number(), w: z.number(), h: z.number(), good: z.boolean().optional() }),
   descriptor: z.string().max(1000), // base64 of 128 float32
   score: z.number().min(0).max(1),
   personId: z.string().nullable(), // existing person

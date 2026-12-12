@@ -10,15 +10,15 @@ export const GET = handle(async (req: Request) => {
     where: { userId: s.sub, hidden: showHidden },
     include: { _count: { select: { faces: { where: { file: { deletedAt: null } } } } } },
   });
-  // Cover: the clearest face (highest detection score).
+  // Cover: their face in the photo they chose, else the clearest face (highest detection score).
   const covers = await Promise.all(
-    people.map((p) =>
-      prisma.face.findFirst({
-        where: { personId: p.id, file: { deletedAt: null } },
-        orderBy: { score: "desc" },
-        select: { box: true, file: { include: CHUNKS } },
-      }),
-    ),
+    people.map(async (p) => {
+      const select = { box: true, file: { include: CHUNKS } } as const;
+      const chosen = p.coverFileId
+        ? await prisma.face.findFirst({ where: { personId: p.id, fileId: p.coverFileId, file: { deletedAt: null } }, orderBy: { score: "desc" }, select })
+        : null;
+      return chosen ?? prisma.face.findFirst({ where: { personId: p.id, file: { deletedAt: null } }, orderBy: { score: "desc" }, select });
+    }),
   );
   const out = people
     .map((p, i) => ({ id: p.id, name: p.name, count: p._count.faces, cover: covers[i] }))

@@ -14,13 +14,14 @@ export const GET = handle(async (_req: Request, { params }: Ctx) => {
   const s = await requireSession();
   const person = await owned(s.sub, (await params).id);
   const count = await prisma.face.count({ where: { personId: person.id } });
-  return json({ person: { id: person.id, name: person.name, hidden: person.hidden, count } });
+  return json({ person: { id: person.id, name: person.name, hidden: person.hidden, coverFileId: person.coverFileId, count } });
 });
 
 const Patch = z.object({
   name: z.string().trim().max(100).nullable().optional(),
   hidden: z.boolean().optional(),
   mergeInto: z.string().optional(), // move all faces to another person, then delete this one
+  coverFileId: z.string().nullable().optional(), // a photo they're in; null = automatic
 });
 
 export const PATCH = handle(async (req: Request, { params }: Ctx) => {
@@ -36,9 +37,17 @@ export const PATCH = handle(async (req: Request, { params }: Ctx) => {
     ]);
     return json({ person: target });
   }
+  if (body.coverFileId) {
+    const inPhoto = await prisma.face.count({ where: { personId: person.id, fileId: body.coverFileId, userId: s.sub } });
+    if (!inPhoto) throw new HttpError(400, "bad_request", "That photo doesn't show this person");
+  }
   const updated = await prisma.person.update({
     where: { id: person.id },
-    data: { ...(body.name !== undefined ? { name: body.name || null } : {}), ...(body.hidden !== undefined ? { hidden: body.hidden } : {}) },
+    data: {
+      ...(body.name !== undefined ? { name: body.name || null } : {}),
+      ...(body.hidden !== undefined ? { hidden: body.hidden } : {}),
+      ...(body.coverFileId !== undefined ? { coverFileId: body.coverFileId } : {}),
+    },
   });
   return json({ person: updated });
 });

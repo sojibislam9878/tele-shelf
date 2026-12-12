@@ -3,6 +3,7 @@
 import type {
   AlbumDTO,
   CollectionsDTO,
+  FaceBox,
   FaceInput,
   FileDTO,
   FolderContents,
@@ -12,6 +13,7 @@ import type {
   ActivityDTO,
   AdminStatsDTO,
   AdminUserDTO,
+  AdminUserDetailDTO,
   ListFilter,
   PersonDTO,
   PlaceDTO,
@@ -150,9 +152,18 @@ export const api = {
   people: (hidden = false) => request<{ people: PersonDTO[] }>("GET", `/api/people${hidden ? "?hidden=1" : ""}`),
   person: (id: string) =>
     request<{ person: { id: string; name: string | null; hidden: boolean; count: number } }>("GET", `/api/people/${id}`),
-  updatePerson: (id: string, data: { name?: string | null; hidden?: boolean; mergeInto?: string }) =>
+  personFaces: (id: string) =>
+    request<{ coverFileId: string | null; faces: { box: FaceBox; file: FileDTO }[] }>("GET", `/api/people/${encodeURIComponent(id)}/faces`),
+  updatePerson: (id: string, data: { name?: string | null; hidden?: boolean; mergeInto?: string; coverFileId?: string | null }) =>
     request<{ person: { id: string } }>("PATCH", `/api/people/${id}`, data),
-  faces: () => request<{ faces: { id: string; personId: string | null; descriptor: string }[] }>("GET", "/api/faces"),
+  faces: () =>
+    request<{
+      faces: { id: string; fileId: string; personId: string | null; descriptor: string; box: FaceBox; score: number }[];
+      people: { id: string; anchored: boolean }[];
+    }>("GET", "/api/faces"),
+  rescanFaces: () => request<{ count: number }>("POST", "/api/faces/rescan"),
+  regroupFaces: (moves: { faceId: string; to: string | null }[]) =>
+    request<{ moved: number; created: number; removed: number }>("POST", "/api/faces/regroup", { moves }),
   facesPending: () => request<{ files: FileDTO[]; remaining: number }>("GET", "/api/faces/pending"),
   saveFaces: (results: { fileId: string; faces: FaceInput[] }[]) =>
     request<{ created: Record<string, string> }>("POST", "/api/faces", { results }),
@@ -184,6 +195,7 @@ export const api = {
   deleteInvite: (id: string) => request<{ ok: true }>("DELETE", `/api/admin/invites/${id}`),
   users: () => request<{ users: AdminUserDTO[]; viewerIsOwner: boolean }>("GET", "/api/admin/users"),
   adminStats: () => request<AdminStatsDTO>("GET", "/api/admin/stats"),
+  adminUser: (id: string) => request<AdminUserDetailDTO>("GET", `/api/admin/users/${encodeURIComponent(id)}`),
   activity: (before?: string) =>
     request<{ items: ActivityDTO[]; more: boolean }>("GET", `/api/admin/activity${before ? `?before=${encodeURIComponent(before)}` : ""}`),
   addUser: (data: {

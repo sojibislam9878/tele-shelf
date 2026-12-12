@@ -14,6 +14,7 @@ import { canThumbnail, makeThumbnail } from "@/lib/media/thumbnail";
 import { readExif } from "@/lib/media/exif";
 import { placeFor } from "@/lib/media/places";
 import { primeThumbnail } from "@/lib/media/thumb-loader";
+import { scanUploadedPhoto } from "@/lib/media/face-scan";
 import { encryptBlob, encryptCaption, encryptName, newFileKey, vaultDedupeId, decryptName } from "@/lib/crypto/file-crypto";
 import { touchVault, vaultKeys } from "@/stores/vault";
 
@@ -229,6 +230,8 @@ async function processItem(item: UploadItem, c: RunnerContext) {
         chunks: chunks.map((ch) => ({ index: ch.index, messageId: ch.messageId, size: String(ch.size) })),
       });
       if (thumb && storedThumb && thumbMsgId) await primeThumbnail(file.id, storedThumb, thumb.blob);
+      // Faces from the full photo while it's still here (the later scan would only have the thumbnail).
+      if (!vault && mime.startsWith("image/")) scanUploadedPhoto(file.id, item.file);
     } catch (e) {
       if (e instanceof ApiError && e.code === "duplicate") {
         await deleteChannelMessages(client, c.peer, uploaded).catch(() => {});

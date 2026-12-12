@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, Check, Infinity as InfinityIcon, Loader2, MoreVertical, PauseCircle, PlayCircle, ShieldCheck, ShieldOff, Trash2, Search, UserPlus, X } from "lucide-react";
@@ -184,7 +185,13 @@ export function UsersCard() {
               <li key={u.id} className="flex items-center gap-2 p-3">
                 <div className="min-w-0 flex-1">
                   <p className="flex flex-wrap items-center gap-1.5 font-medium">
-                    <span className="truncate">{label(u)}</span>
+                    <Link
+                      href={`/admin/people/detail?id=${encodeURIComponent(u.id)}`}
+                      className="truncate transition-colors hover:text-primary"
+                      title={`See everything about ${label(u)}`}
+                    >
+                      {label(u)}
+                    </Link>
                     {u.isMe && <span className="text-xs font-normal text-muted-foreground">(you)</span>}
                     {u.isOwner ? (
                       <span className="rounded-full bg-primary px-2 py-0.5 text-[0.7rem] font-medium text-primary-foreground">Owner</span>
