@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Download, Loader2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAppSession } from "@/components/layout/app-session";
+import { useBackToClose } from "@/components/common/use-back-to-close";
 import { decryptThumb, plainBlob, storedBytes } from "@/lib/files/file-io";
 import { loadThumbnail } from "@/lib/media/thumb-loader";
 import { fileKind, formatBytes, formatDate, PREVIEW_LIMIT } from "@/lib/format";
@@ -22,6 +23,7 @@ export function PreviewDialog({ files, index, onIndexChange, onClose, onDownload
   const touchX = useRef<number | null>(null);
   const hasPrev = index > 0;
   const hasNext = index < files.length - 1;
+  useBackToClose(onClose); // the phone's Back button closes the photo, not the page
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
