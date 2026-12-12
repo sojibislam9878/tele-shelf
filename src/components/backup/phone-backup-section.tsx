@@ -1,20 +1,25 @@
 "use client";
 
-import { FolderSync, ImageIcon, Info, Loader2, RefreshCw, Wifi } from "lucide-react";
+import { BatteryCharging, Bell, Check, FolderSync, ImageIcon, Info, Loader2, MoonStar, RefreshCw, Wifi } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { plural } from "@/components/files/bulk-actions";
 import { BACKUP_ROOT } from "@/lib/backup/backup";
 import {
+  allowBattery,
+  allowNotifications,
   openAppSettings,
   refreshFolders,
   requestAccess,
   scan,
+  setBackground,
   setFolder,
   setWifiOnly,
   usePhoneBackup,
 } from "@/lib/backup/phone-backup";
+
+const APK_URL = "https://github.com/sojibislam9878/tele-shelf/releases/download/android-latest/Tele-Shelf.apk";
 
 function ago(ts: number | null) {
   if (!ts) return "not yet";
@@ -136,13 +141,100 @@ export function PhoneBackupSection() {
 
       {s.error && <p className="text-sm text-destructive">{s.error}</p>}
 
-      <div className="flex gap-3 rounded-2xl bg-accent/60 p-5 text-sm">
-        <Info className="size-5 shrink-0 text-primary" />
-        <p className="text-accent-foreground">
-          Backup runs only while Tele-Shelf is open. For a big first backup, keep the app open with the screen on. Backup with the
-          app closed comes with the full Android app.
-        </p>
+      {s.backgroundSupported ? (
+        <BackgroundCard />
+      ) : (
+        <div className="flex gap-3 rounded-2xl bg-accent/60 p-5 text-sm">
+          <Info className="size-5 shrink-0 text-primary" />
+          <p className="text-accent-foreground">
+            Backup runs only while Tele-Shelf is open.{" "}
+            <a href={APK_URL} className="font-medium text-primary transition-colors hover:text-primary/80">
+              Update the app
+            </a>{" "}
+            to keep backing up when you switch apps or lock the screen.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** One permission the background mode needs: done, or a button to allow it. */
+function Need({ ok, icon: Icon, title, body, action, onAllow }: {
+  ok: boolean;
+  icon: typeof Bell;
+  title: string;
+  body: string;
+  action: string;
+  onAllow: () => void;
+}) {
+  return (
+    <li className="flex items-center gap-3 py-3">
+      <Icon className="size-5 shrink-0 text-muted-foreground" />
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-medium">{title}</p>
+        <p className="text-xs text-muted-foreground">{body}</p>
       </div>
+      {ok ? (
+        <span className="inline-flex shrink-0 items-center gap-1 text-sm font-medium text-primary">
+          <Check className="size-4" /> Allowed
+        </span>
+      ) : (
+        <Button size="sm" variant="outline" onClick={onAllow}>
+          {action}
+        </Button>
+      )}
+    </li>
+  );
+}
+
+/** Keep uploading when the app is in the background: the switch and the two permissions it needs. */
+function BackgroundCard() {
+  const { background, backgroundStatus: st } = usePhoneBackup();
+
+  async function run(fn: () => Promise<void>) {
+    try {
+      await fn();
+    } catch (e) {
+      toast.error("Couldn't change that", { description: (e as Error).message });
+    }
+  }
+
+  return (
+    <div className="rounded-2xl border bg-card p-4">
+      <label className="flex cursor-pointer items-start gap-3">
+        <Checkbox className="mt-0.5" checked={background} onCheckedChange={(v) => void setBackground(v === true)} />
+        <span className="space-y-0.5">
+          <span className="flex items-center gap-1.5 font-semibold">
+            <MoonStar className="size-4 text-primary" /> Keep backing up in the background
+          </span>
+          <span className="block text-sm text-muted-foreground">
+            While files are uploading, Tele-Shelf keeps going when you switch apps or lock the screen, and shows a notification
+            until it&apos;s done. It stops if you swipe the app away or restart the phone.
+          </span>
+        </span>
+      </label>
+
+      {background && st && (
+        <ul className="mt-2 divide-y border-t">
+          <Need
+            ok={st.notifications === "granted"}
+            icon={Bell}
+            title="Notifications"
+            body="To show the backup progress notification."
+            action={st.notifications === "denied" ? "Open settings" : "Allow"}
+            onAllow={() => void run(st.notifications === "denied" ? openAppSettings : async () => void (await allowNotifications()))}
+          />
+          <Need
+            ok={st.batteryExempt}
+            icon={BatteryCharging}
+            title="Background activity"
+            body="So Android doesn't pause Tele-Shelf to save battery. Choose “Allow”."
+            action="Allow"
+            onAllow={() => void run(async () => void (await allowBattery()))}
+          />
+        </ul>
+      )}
     </div>
   );
 }

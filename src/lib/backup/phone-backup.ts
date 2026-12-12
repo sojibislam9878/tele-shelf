@@ -20,7 +20,22 @@ type MediaBackupPlugin = {
   openSettings(): Promise<void>;
   listFolders(): Promise<{ folders: PhoneFolder[] }>;
   listMedia(o: { folderIds: string[] }): Promise<{ items: PhoneMedia[] }>;
+  // Background (APK built after 2026-12-13; check with hasMethod first)
+  checkBackground(): Promise<BackgroundStatus>;
+  requestNotifications(): Promise<BackgroundStatus>;
+  requestBatteryExemption(): Promise<BackgroundStatus>;
+  startKeepAlive(o: { text: string }): Promise<void>;
+  stopKeepAlive(): Promise<void>;
 };
+
+export type BackgroundStatus = { notifications: PhoneAccess; batteryExempt: boolean; running: boolean };
+
+/** Whether the installed app has this native method (older APKs don't). */
+function hasMethod(name: string) {
+  const headers = (window as unknown as { Capacitor?: { PluginHeaders?: { name: string; methods?: { name: string }[] }[] } }).Capacitor
+    ?.PluginHeaders;
+  return !!headers?.find((h) => h.name === "MediaBackup")?.methods?.some((m) => m.name === name);
+}
 
 const MediaBackup = registerPlugin<MediaBackupPlugin>("MediaBackup");
 
@@ -29,7 +44,7 @@ const INTERVAL_MS = 10 * 60 * 1000;
 const RESUME_GAP_MS = 60 * 1000; // re-check on return to the app, at most once a minute
 const IN_FLIGHT = 3; // files held in memory and queued at once
 
-type Settings = { folders: Record<string, string>; wifiOnly: boolean }; // folders: id -> name
+type Settings = { folders: Record<string, string>; wifiOnly: boolean; background?: boolean }; // folders: id -> name
 
 type PhoneBackupState = Settings & {
   /** "app" = Android app with backup, "old-app" = Android app built before backup, "web" = a browser. */
@@ -42,6 +57,10 @@ type PhoneBackupState = Settings & {
   waiting: number; // new files found but not uploaded yet
   paused: string | null; // why backup is waiting (e.g. not on Wi-Fi)
   error: string | null;
+  /** Keep running in the background while uploads are active (the app's notification). */
+  background: boolean;
+  backgroundSupported: boolean;
+  backgroundStatus: BackgroundStatus | null;
 };
 
 function detectPlatform(): PhoneBackupState["platform"] {
@@ -61,14 +80,17 @@ export const usePhoneBackup = create<PhoneBackupState>(() => ({
   waiting: 0,
   paused: null,
   error: null,
+  background: true,
+  backgroundSupported: false,
+  backgroundStatus: null,
 }));
 
 const set = usePhoneBackup.setState;
 const get = usePhoneBackup.getState;
 
 async function saveSettings() {
-  const { folders, wifiOnly } = get();
-  await kvSet(SETTINGS_KEY, { folders, wifiOnly } satisfies Settings);
+  const { folders, wifiOnly, background } = get();
+  await kvSet(SETTINGS_KEY, { folders, wifiOnly, background } satisfies Settings);
 }
 
 /** Camera first, then folders with the newest photos. */
@@ -203,6 +225,7 @@ function pump() {
       }
     } finally {
       pumping = false;
+      syncKeepAlive();
     }
   })();
 }
@@ -210,6 +233,7 @@ function pump() {
 // Record finished uploads so later scans skip them; top the queue up as items finish.
 function watchUploads() {
   return useUploads.subscribe((state) => {
+    syncKeepAlive();
     let changed = false;
     for (const item of state.items) {
       if (!item.tag || !inQueue.has(item.tag)) continue;
@@ -231,6 +255,75 @@ function watchUploads() {
   });
 }
 
+// ---- keeping the app alive in the background ----
+// While anything is uploading (backup or a normal upload), the app runs a foreground service
+// with a notification, so Android doesn't freeze it when you switch apps or lock the screen.
+
+const ACTIVE_UPLOAD = ["queued", "hashing", "uploading", "saving"];
+let keepAliveOn = false;
+let keepAliveText = "";
+let keepAliveTimer: ReturnType<typeof setTimeout> | null = null;
+
+export async function refreshBackground() {
+  if (!get().backgroundSupported) return;
+  try {
+    set({ backgroundStatus: await MediaBackup.checkBackground() });
+  } catch {
+    /* older app */
+  }
+}
+
+export async function setBackground(on: boolean) {
+  set({ background: on });
+  await saveSettings();
+  syncKeepAlive();
+}
+
+export async function allowNotifications() {
+  set({ backgroundStatus: await MediaBackup.requestNotifications() });
+}
+
+/** Opens Android's "allow background activity" dialog; the status refreshes on return. */
+export async function allowBattery() {
+  set({ backgroundStatus: await MediaBackup.requestBatteryExemption() });
+}
+
+/** Starts, updates or stops the background notification to match the upload queue. */
+function syncKeepAlive() {
+  if (keepAliveTimer) return; // coalesce bursts of queue updates
+  keepAliveTimer = setTimeout(() => {
+    keepAliveTimer = null;
+    void applyKeepAlive();
+  }, 1000);
+}
+
+async function applyKeepAlive() {
+  const s = get();
+  if (!s.backgroundSupported) return;
+  const items = useUploads.getState().items.filter((i) => ACTIVE_UPLOAD.includes(i.status));
+  const count = items.length + backlog.length;
+  const want = s.background && count > 0;
+  try {
+    if (want) {
+      const backingUp = backlog.length > 0 || items.some((i) => i.tag?.startsWith("phone:"));
+      const text = `${backingUp ? "Backing up" : "Uploading"} ${count} ${count === 1 ? "file" : "files"}`;
+      if (!keepAliveOn || text !== keepAliveText) {
+        await MediaBackup.startKeepAlive({ text });
+        keepAliveOn = true;
+        keepAliveText = text;
+      }
+    } else if (keepAliveOn) {
+      await MediaBackup.stopKeepAlive();
+      keepAliveOn = false;
+      keepAliveText = "";
+    }
+  } catch (e) {
+    // Usually: Android won't start it because the app is already in the background.
+    // It starts next time the app is open with uploads running.
+    console.warn("[phone-backup] keep-alive:", (e as Error).message);
+  }
+}
+
 let started = false;
 
 /** Called once by the app shell after sign-in. Does nothing outside the Android app. */
@@ -241,7 +334,9 @@ export async function startPhoneBackup() {
   if (platform !== "app") return;
   started = true;
   const saved = await kvGet<Settings>(SETTINGS_KEY);
-  if (saved) set({ folders: saved.folders ?? {}, wifiOnly: saved.wifiOnly ?? true });
+  if (saved) set({ folders: saved.folders ?? {}, wifiOnly: saved.wifiOnly ?? true, background: saved.background ?? true });
+  set({ backgroundSupported: hasMethod("startKeepAlive") });
+  void refreshBackground();
   set({ loaded: true });
   watchUploads();
   await refreshFolders();
@@ -250,7 +345,9 @@ export async function startPhoneBackup() {
 
   let lastResume = Date.now();
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState !== "visible" || Date.now() - lastResume < RESUME_GAP_MS) return;
+    if (document.visibilityState !== "visible") return;
+    void refreshBackground(); // e.g. back from Android's settings dialogs
+    if (Date.now() - lastResume < RESUME_GAP_MS) return;
     lastResume = Date.now();
     void refreshFolders().then(() => scan());
   });

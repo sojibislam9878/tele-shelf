@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
+import android.os.PowerManager;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import com.getcapacitor.JSArray;
@@ -17,6 +18,8 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import androidx.core.app.NotificationManagerCompat;
+import androidx.core.content.ContextCompat;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -33,6 +36,7 @@ import java.util.Map;
         @Permission(alias = "images", strings = { Manifest.permission.READ_MEDIA_IMAGES }),
         @Permission(alias = "videos", strings = { Manifest.permission.READ_MEDIA_VIDEO }),
         @Permission(alias = "storage", strings = { Manifest.permission.READ_EXTERNAL_STORAGE }),
+        @Permission(alias = "notifications", strings = { Manifest.permission.POST_NOTIFICATIONS }),
     }
 )
 public class MediaBackupPlugin extends Plugin {
@@ -215,5 +219,89 @@ public class MediaBackupPlugin extends Plugin {
         JSObject r = new JSObject();
         r.put("items", items);
         call.resolve(r);
+    }
+
+    // ---- keeping the app alive in the background (BackupService) ----
+
+    /** "granted", "denied" or "prompt" for showing notifications (needed to see the backup notice). */
+    private String notificationAccess() {
+        if (Build.VERSION.SDK_INT < 33) {
+            return NotificationManagerCompat.from(getContext()).areNotificationsEnabled() ? "granted" : "denied";
+        }
+        PermissionState s = getPermissionState("notifications");
+        return s == PermissionState.GRANTED ? "granted" : s == PermissionState.DENIED ? "denied" : "prompt";
+    }
+
+    private boolean batteryExempt() {
+        PowerManager pm = (PowerManager) getContext().getSystemService(android.content.Context.POWER_SERVICE);
+        return pm != null && pm.isIgnoringBatteryOptimizations(getContext().getPackageName());
+    }
+
+    @PluginMethod
+    public void checkBackground(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("notifications", notificationAccess());
+        r.put("batteryExempt", batteryExempt());
+        r.put("running", BackupService.running);
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void requestNotifications(PluginCall call) {
+        if (Build.VERSION.SDK_INT < 33 || "granted".equals(notificationAccess())) {
+            checkBackground(call);
+            return;
+        }
+        requestPermissionForAlias("notifications", call, "notificationsCallback");
+    }
+
+    @PermissionCallback
+    private void notificationsCallback(PluginCall call) {
+        checkBackground(call);
+    }
+
+    /** Android's "let this app run in the background?" dialog. */
+    @PluginMethod
+    public void requestBatteryExemption(PluginCall call) {
+        if (batteryExempt()) {
+            checkBackground(call);
+            return;
+        }
+        try {
+            Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getContext().getPackageName()));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(intent);
+        } catch (Exception e) {
+            // Some phones hide that dialog: fall back to the list of battery settings.
+            Intent list = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+            list.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(list);
+        }
+        checkBackground(call);
+    }
+
+    /** Starts the keep-alive (or updates its notification text if it's already running). */
+    @PluginMethod
+    public void startKeepAlive(PluginCall call) {
+        String text = call.getString("text", "Backing up your photos");
+        try {
+            if (BackupService.running) {
+                BackupService.update(getContext(), text);
+            } else {
+                Intent intent = new Intent(getContext(), BackupService.class);
+                intent.putExtra(BackupService.EXTRA_TEXT, text);
+                ContextCompat.startForegroundService(getContext(), intent);
+            }
+            call.resolve();
+        } catch (Exception e) {
+            // e.g. Android refuses to start it while the app is already in the background.
+            call.reject("Couldn't keep running in the background: " + e.getMessage(), "KEEPALIVE_FAILED", e);
+        }
+    }
+
+    @PluginMethod
+    public void stopKeepAlive(PluginCall call) {
+        getContext().stopService(new Intent(getContext(), BackupService.class));
+        call.resolve();
     }
 }
