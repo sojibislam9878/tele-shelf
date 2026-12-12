@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef } from "react";
 import { usePathname, useRouter } from "next/navigation";
 
 // Swipe left/right on a phone to move between the bottom-bar tabs (Photos, Collections,
-// Files, …). Tapping the bar still works. Only a quick, clearly sideways swipe counts, and
+// Files, …), switching instantly like tapping the bar (no slide animation: moving the page
+// sideways disturbed the fixed bars on phones). Tapping the bar still works. Only a quick, clearly sideways swipe counts, and
 // it's ignored where swipes already mean something else.
 
 const MIN_DX = 70; // px sideways
@@ -29,18 +30,6 @@ export function useTabSwipe(tabs: Tab[]) {
   const router = useRouter();
   const pathname = usePathname();
   const start = useRef<{ x: number; y: number; t: number; target: EventTarget | null } | null>(null);
-  const pendingDir = useRef<"left" | "right" | null>(null);
-  const [slide, setSlide] = useState<"left" | "right" | null>(null);
-
-  // Slide the new tab in once it has rendered.
-  useEffect(() => {
-    if (!pendingDir.current) return;
-    const dir = pendingDir.current;
-    pendingDir.current = null;
-    setSlide(dir); // the slide-in follows the navigation
-    const t = setTimeout(() => setSlide(null), 250);
-    return () => clearTimeout(t);
-  }, [pathname]);
 
   // Which tab we're on: only on a tab's own page, not deeper (an album, a person…).
   const index = tabs.findIndex((t) => pathname === t.href);
@@ -66,16 +55,8 @@ export function useTabSwipe(tabs: Tab[]) {
     if (ownsSwipe(s.target) || window.getSelection()?.toString()) return;
     const next = index + (dx < 0 ? 1 : -1); // swipe left = next tab, like turning a page
     if (next < 0 || next >= tabs.length) return;
-    pendingDir.current = dx < 0 ? "left" : "right";
     router.push(tabs[next].href);
   };
 
-  const slideClass =
-    slide === "left"
-      ? "animate-in fade-in-50 slide-in-from-right-8 duration-200"
-      : slide === "right"
-        ? "animate-in fade-in-50 slide-in-from-left-8 duration-200"
-        : "";
-
-  return { onTouchStart, onTouchEnd, slideClass };
+  return { onTouchStart, onTouchEnd };
 }

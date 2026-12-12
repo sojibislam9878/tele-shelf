@@ -172,7 +172,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         <main
           id="content"
-          className={cn("min-w-0 flex-1 pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0", swipe.slideClass)}
+          className="min-w-0 flex-1 pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0"
           onTouchStart={swipe.onTouchStart}
           onTouchEnd={swipe.onTouchEnd}
         >
